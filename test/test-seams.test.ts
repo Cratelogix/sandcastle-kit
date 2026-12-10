@@ -92,3 +92,15 @@ test("requireTestSeams that is not true or false is refused when the config load
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a placeholder followed by words is held; a repeated label under the heading is held", () => {
+  for (const v of ["TBD (ask the team)", "N/A, no public boundaries", "none - decide later"]) assert.equal(testSeamsHold(`Test seams: ${v}`)?.kind, "held", v);
+  assert.equal(testSeamsHold("## Test seams\n\nTest seams\n\nmore")?.kind, "held");
+  assert.equal(testSeamsHold("Test seams: nonexistent-route handler"), undefined);
+});
+
+test("long punctuation is read in linear time", () => {
+  const t = Date.now();
+  testSeamsHold(`Test seams: ${".".repeat(60000)}x`);
+  assert.ok(Date.now() - t < 1000);
+});

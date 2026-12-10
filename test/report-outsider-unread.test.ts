@@ -39,8 +39,8 @@ const unreadEnding = async (): Promise<TicketEnding> => {
   assert.ok(outsider?.kind === "unread");
   // The call site in `attempt()`: held in text, as `burndown()` needs Docker.
   const burndown = readFileSync(new URL("../src/burndown.ts", import.meta.url), "utf8");
-  const at = burndown.indexOf('if (outsider?.kind === "unread") {');
-  assert.match(burndown.slice(at, at + 300), /return \{ kind: "not begun", why: \{ kind: "unchecked", reason: outsider\.why \} \};/);
+  const at = burndown.indexOf('if (startHold?.kind === "unread") {');
+  assert.match(burndown.slice(at, at + 300), /return \{ kind: "not begun", why: \{ kind: "unchecked", reason: startHold\.why \} \};/);
   return { kind: "not begun", why: { kind: "unchecked", reason: outsider.why } };
 };
 
