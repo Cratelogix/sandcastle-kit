@@ -23,6 +23,7 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ### Added
 
+- **`requireTestSeams`.** With it on, a ticket whose body has no "Test seams" line is held for a person before an agent runs, and the seams a ticket names are taken as given.
 - **`land: "pr"`.** A green ticket's branch is pushed to `origin` and a pull request is opened; nothing is merged locally and the ticket stays open until GitHub merges the PR. Tickets start from `origin/<baseBranch>`, fetched at ticket start. The review pass runs the project's `code-review` skill when it has a `CODING_STANDARDS.md`.
 
 ### Fixed

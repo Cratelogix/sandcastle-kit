@@ -218,6 +218,11 @@ export type ProjectConfig = {
    */
   land?: "merge" | "squash" | "pr";
   /**
+   * Hold a ticket whose body has no "Test seams" line before any agent runs. The line names the public boundaries its
+   * tests go through; the worker takes them as given. Default false.
+   */
+  requireTestSeams?: boolean;
+  /**
    * With `land: "pr"`: a command (argv, `{pr}` and `{url}` replaced) started detached in the project root after each
    * pull request is opened, so a watcher can carry the PR to its merge after the run ends. Its failure to start is ignored.
    */
@@ -259,8 +264,8 @@ export type ProjectConfig = {
   repair?: { attempts?: number; maxIterations?: number; idleTimeoutSeconds?: number };
 };
 
-export type Project = Required<Omit<ProjectConfig, "dockerfile" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "tracker" | "autonomy" | "claudeCode" | "herdr" | "pnpmStore" | "changelog" | "cpus" | "memory" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv">> &
-  Pick<ProjectConfig, "dockerfile" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "autonomy" | "claudeCode" | "herdr" | "changelog" | "cpus" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv"> & {
+export type Project = Required<Omit<ProjectConfig, "dockerfile" | "requireTestSeams" | "afterPr" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "tracker" | "autonomy" | "claudeCode" | "herdr" | "pnpmStore" | "changelog" | "cpus" | "memory" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv">> &
+  Pick<ProjectConfig, "dockerfile" | "requireTestSeams" | "afterPr" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "autonomy" | "claudeCode" | "herdr" | "changelog" | "cpus" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv"> & {
     root: string;
     /** `memory` in bytes, or `false` for no limit; unset, the run resolves the default (`memoryLimit`, src/size.ts). */
     memory?: number | false;
@@ -304,7 +309,7 @@ export const hostPnpmStore = (root: string, timeout = 20_000): { path: string } 
 // Every key a config may hold, and those of its nested objects. An unknown one - a typo such as
 // `concurency` - was ignored without a word, and the run went on with the default.
 const KEYS = ["name", "baseBranch", "tracker", "label", "concurrency", "cpus", "memory", "herdr", "autonomy", "usagePause", "loadPause", "keepWarm", "autoCompactWindow", "claudeCode", "dockerfile", "mounts", "setup", "gateEnv", "agentEnv", "pnpmStore", "lean", "gates",
-  "hookTests", "protectedPaths", "unheldPaths", "land", "afterPr", "generated", "blockers", "rules", "changelog", "implement", "review", "repair"];
+  "hookTests", "protectedPaths", "unheldPaths", "land", "requireTestSeams", "afterPr", "generated", "blockers", "rules", "changelog", "implement", "review", "repair"];
 const NESTED: Record<string, string[]> = {
   lean: ["keep", "dropHooks"],
   implement: ["model", "effort", "maxIterations", "idleTimeoutSeconds"],
@@ -616,6 +621,9 @@ export const loadProject = async (root = process.cwd()): Promise<Project> => {
   for (const m of config.mounts ?? []) {
     const problem = mountProblem(root, m);
     if (problem) throw new MountRefused(`${CONFIG_PATH}: ${problem}`);
+  }
+  if (config.requireTestSeams !== undefined && typeof config.requireTestSeams !== "boolean") {
+    throw new OperatorError(`${CONFIG_PATH}: requireTestSeams must be true or false, not ${JSON.stringify(config.requireTestSeams)}.`);
   }
   if (config.land !== undefined && config.land !== "merge" && config.land !== "squash" && config.land !== "pr") {
     throw new OperatorError(`${CONFIG_PATH}: land must be "merge", "squash" or "pr", not ${JSON.stringify(config.land)}.`);

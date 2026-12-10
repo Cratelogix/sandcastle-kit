@@ -10,6 +10,8 @@ export default {
   // cpus: 2,                               // per sandbox; unset shares the VM's CPUs out, false lifts the limit
   // memory: "6g",                          // per sandbox, swap included; unset is 1.5 x the measured need once known, false lifts it
   // land: "merge",                         // or "squash": one commit per ticket on the base branch
+  // requireTestSeams: false,              // true: hold a ticket whose body has no "Test seams" line before any agent runs
+  // afterPr: ["steward", "{pr}"],         // with land: "pr": a command started detached after each pull request opens
   // autonomy: 0,                           // 1 asks to re-run conflicted and unblocked tickets; 2 or 3 re-run them
   // autonomy: "drain",                     // runs turns until the queue is drained or a stop condition holds (20 at most)
   // usagePause: 95,                        // pause at this % of a plan window and resume after its reset (USAGE_PAUSE)
