@@ -4,7 +4,11 @@
 //   pnpm test:file test/test-seams.test.ts
 
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { loadProject } from "../src/config.ts";
 
 const { testSeamsHold } = await import("../src/test-seams.ts");
 
@@ -28,4 +32,15 @@ test("an empty Test seams line is held", () => {
 
 test("a missing body is held", () => {
   assert.equal(testSeamsHold(undefined)?.kind, "held");
+});
+
+test("a heading with only another heading below it is held", () => {
+  assert.equal(testSeamsHold("## Test seams\n\n## Details\n\nImplement the feature")?.kind, "held");
+});
+
+test("requireTestSeams that is not true or false is refused when the config loads", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sc-seams-"));
+  mkdirSync(join(root, ".sandcastle"));
+  writeFileSync(join(root, ".sandcastle/config.ts"), 'export default { name: "t", gates: [{ name: "t", command: "true" }], requireTestSeams: "false" };\n');
+  await assert.rejects(loadProject(root), /requireTestSeams must be true or false, not "false"/);
 });

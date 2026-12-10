@@ -617,6 +617,9 @@ export const loadProject = async (root = process.cwd()): Promise<Project> => {
     const problem = mountProblem(root, m);
     if (problem) throw new MountRefused(`${CONFIG_PATH}: ${problem}`);
   }
+  if (config.requireTestSeams !== undefined && typeof config.requireTestSeams !== "boolean") {
+    throw new OperatorError(`${CONFIG_PATH}: requireTestSeams must be true or false, not ${JSON.stringify(config.requireTestSeams)}.`);
+  }
   if (config.land !== undefined && config.land !== "merge" && config.land !== "squash" && config.land !== "pr") {
     throw new OperatorError(`${CONFIG_PATH}: land must be "merge", "squash" or "pr", not ${JSON.stringify(config.land)}.`);
   }
