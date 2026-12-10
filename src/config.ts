@@ -218,6 +218,11 @@ export type ProjectConfig = {
    */
   land?: "merge" | "squash" | "pr";
   /**
+   * Hold a ticket whose body has no "Test seams" line before any agent runs. The line names the public boundaries its
+   * tests go through; the worker takes them as given. Default false.
+   */
+  requireTestSeams?: boolean;
+  /**
    * Committed files a command writes (a minified stylesheet, a data file built from JSON). A merge
    * conflict confined to these paths is resolved by taking either side and running `regen` in the
    * sandbox, then committing; any other conflicting file still conflicts. A path is a file, or a
@@ -254,8 +259,8 @@ export type ProjectConfig = {
   repair?: { attempts?: number; maxIterations?: number; idleTimeoutSeconds?: number };
 };
 
-export type Project = Required<Omit<ProjectConfig, "dockerfile" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "tracker" | "autonomy" | "claudeCode" | "herdr" | "pnpmStore" | "changelog" | "cpus" | "memory" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv">> &
-  Pick<ProjectConfig, "dockerfile" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "autonomy" | "claudeCode" | "herdr" | "changelog" | "cpus" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv"> & {
+export type Project = Required<Omit<ProjectConfig, "dockerfile" | "requireTestSeams" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "tracker" | "autonomy" | "claudeCode" | "herdr" | "pnpmStore" | "changelog" | "cpus" | "memory" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv">> &
+  Pick<ProjectConfig, "dockerfile" | "requireTestSeams" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "autonomy" | "claudeCode" | "herdr" | "changelog" | "cpus" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv"> & {
     root: string;
     /** `memory` in bytes, or `false` for no limit; unset, the run resolves the default (`memoryLimit`, src/size.ts). */
     memory?: number | false;
@@ -299,7 +304,7 @@ export const hostPnpmStore = (root: string, timeout = 20_000): { path: string } 
 // Every key a config may hold, and those of its nested objects. An unknown one - a typo such as
 // `concurency` - was ignored without a word, and the run went on with the default.
 const KEYS = ["name", "baseBranch", "tracker", "label", "concurrency", "cpus", "memory", "herdr", "autonomy", "usagePause", "loadPause", "keepWarm", "autoCompactWindow", "claudeCode", "dockerfile", "mounts", "setup", "gateEnv", "agentEnv", "pnpmStore", "lean", "gates",
-  "hookTests", "protectedPaths", "unheldPaths", "land", "generated", "blockers", "rules", "changelog", "implement", "review", "repair"];
+  "hookTests", "protectedPaths", "unheldPaths", "land", "requireTestSeams", "generated", "blockers", "rules", "changelog", "implement", "review", "repair"];
 const NESTED: Record<string, string[]> = {
   lean: ["keep", "dropHooks"],
   implement: ["model", "effort", "maxIterations", "idleTimeoutSeconds"],

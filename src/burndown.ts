@@ -23,6 +23,7 @@
 // SANDCASTLE_TEST_RED_GATE=1, SKIP_BASE_GATES=1, plus the model variables in agents.ts and the
 // machine-wide limits in pool.ts.
 
+import { testSeamsHold } from "./test-seams.ts";
 import { createSandbox, type Sandbox } from "@ai-hero/sandcastle";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -4407,7 +4408,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
     })();
     if (called) return { kind: "not begun", why: { kind: "withdrawn", reason: called.reason } };
     // At every pipeline's start and only there (landing asks `withdrawal` alone): an outsider's edit after the label.
-    const outsider = await outsiderEdit(tracker, issue.id, turn?.runStart ?? Date.parse(runId));
+    const outsider = (await outsiderEdit(tracker, issue.id, turn?.runStart ?? Date.parse(runId))) ?? (project.requireTestSeams ? testSeamsHold(issue.body) : undefined);
     if (outsider?.kind === "unread") {
       console.log(`${ref(issue.id)}: ${outsider.why}.`);
       return { kind: "not begun", why: { kind: "unchecked", reason: outsider.why } };
