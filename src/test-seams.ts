@@ -24,6 +24,8 @@ const names = (lines: string[]): boolean => {
     const m = LINE.exec(line);
     if (!m) return false;
     if (!PLACEHOLDER.test(m[1])) return true;
+    // An explicit placeholder on the label line is final: the lines below do not rescue it.
+    if (m[1].trim() !== "") return false;
     // A heading names its seams on the next non-blank line, which must hold words and not be another heading.
     const below = live.slice(i + 1).find((l) => l.trim() !== "");
     return /^[ \t>*]*#/.test(line) && below !== undefined && /^[^#]*\w/.test(below) && !PLACEHOLDER.test(below);
@@ -32,7 +34,7 @@ const names = (lines: string[]): boolean => {
 
 /** The hold for a ticket body with no non-empty "Test seams" line, or undefined when the ticket names its seams. */
 export const testSeamsHold = (body: string | undefined): { kind: "held"; why: string; note: string } | undefined => {
-  if (names((body ?? "").split("\n"))) return undefined;
+  if (names((body ?? "").split(/\r?\n/))) return undefined;
   const why = "the ticket has no Test seams line naming the public boundaries its tests go through";
   return { kind: "held", why, note: `Sandcastle held this: ${why}. Add the line, then \`sandcastle requeue\` it.` };
 };

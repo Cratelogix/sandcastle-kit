@@ -65,6 +65,11 @@ test("an empty heading with closing hashes is held, and long punctuation is chec
   assert.ok(Date.now() - t < 1000);
 });
 
+test("a heading label with a placeholder is held even with prose below, and CRLF text is read", () => {
+  assert.equal(testSeamsHold("## Test seams: none\n\nFix the login redirect.")?.kind, "held");
+  assert.equal(testSeamsHold("```\r\nx\r\n```\r\nTest seams: the CLI\r\n"), undefined);
+});
+
 test("a placeholder after the label is held", () => {
   for (const v of ["TBD", "none", "n/a", "TODO."]) assert.equal(testSeamsHold(`Test seams: ${v}`)?.kind, "held", v);
 });
