@@ -5,7 +5,8 @@ const LINE = /^[ \t>*#-]*\**test seams\**[ \t]*:?\**[ \t]*(.*)$/im;
 
 /** The hold for a ticket body with no non-empty "Test seams" line, or undefined when the ticket names its seams. */
 export const testSeamsHold = (body: string | undefined): { kind: "held"; why: string; note: string } | undefined => {
-  const text = body ?? "";
+  // A fenced block is an example, not the ticket's own line.
+  const text = (body ?? "").replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(^[ \t]*\1[^\n]*$|(?![\s\S]))/gm, "");
   const m = LINE.exec(text);
   // A heading names its seams on the next non-blank line (a line with words, not another heading or a rule), a "Test seams: x" line on the same line.
   const below = text.slice(m ? m.index + m[0].length : 0).trimStart();

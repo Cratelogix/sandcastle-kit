@@ -42,6 +42,11 @@ test("a heading with only a rule below it is held", () => {
   assert.equal(testSeamsHold("## Test seams\n\n---\n\n## Details")?.kind, "held");
 });
 
+test("a Test seams line inside a fenced block is an example and does not count", () => {
+  assert.equal(testSeamsHold("Example:\n\n```\nTest seams: the /example route\n```\n\nDo it.")?.kind, "held");
+  assert.equal(testSeamsHold("```\nx\n```\nTest seams: the CLI")?.kind, undefined);
+});
+
 test("requireTestSeams that is not true or false is refused when the config loads", async () => {
   const root = mkdtempSync(join(tmpdir(), "sc-seams-"));
   mkdirSync(join(root, ".sandcastle"));
