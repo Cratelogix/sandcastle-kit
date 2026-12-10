@@ -23,7 +23,7 @@
 // SANDCASTLE_TEST_RED_GATE=1, SKIP_BASE_GATES=1, plus the model variables in agents.ts and the
 // machine-wide limits in pool.ts.
 
-import { testSeamsHold } from "./test-seams.ts";
+import { testSeamsHold, type Hold } from "./test-seams.ts";
 import { createSandbox, type Sandbox } from "@ai-hero/sandcastle";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -244,7 +244,7 @@ export const handBack = async (o: Outcome, tracker: Pick<Tracker, "agentsWrite" 
  * hiccup must not move tickets to the hold label. A tracker with no such read (ticket files) is never asked.
  * An edit made after the pipeline starts is not caught: the check is at start only.
  */
-export const outsiderEdit = async (tracker: Pick<Tracker, "editedSinceQueued">, id: string, runStart: number, limitMs = TRACKER_READ_MS): Promise<{ kind: "held"; why: string; note: string } | { kind: "unread"; why: string } | undefined> => {
+export const outsiderEdit = async (tracker: Pick<Tracker, "editedSinceQueued">, id: string, runStart: number, limitMs = TRACKER_READ_MS): Promise<Hold | { kind: "unread"; why: string } | undefined> => {
   if (!tracker.editedSinceQueued) return undefined;
   let change: string | undefined;
   try {
@@ -4410,7 +4410,10 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
     // At every pipeline's start and only there (landing asks `withdrawal` alone): an outsider's edit after the label,
     // then, with `requireTestSeams`, a body with no Test seams line. Either holds the ticket.
     const outsider = await outsiderEdit(tracker, issue.id, turn?.runStart ?? Date.parse(runId));
-    const startHold = outsider ?? (project.requireTestSeams ? testSeamsHold(issue.body) : undefined);
+    // The body is read again here: an edit since queue time counts. A failed read falls back to the queued body.
+    const seamsHold = project.requireTestSeams ? testSeamsHold(await readTicketState(tracker, issue.id).then((t) => t.body, () => issue.body)) : undefined;
+    // An outsider hold also says a missing Test seams line, so clearing the edit does not hide it.
+    const startHold = outsider?.kind === "held" && seamsHold ? { ...outsider, note: `${outsider.note} Also: ${seamsHold.why}.` } : outsider ?? seamsHold;
     if (startHold?.kind === "unread") {
       console.log(`${ref(issue.id)}: ${startHold.why}.`);
       return { kind: "not begun", why: { kind: "unchecked", reason: startHold.why } };

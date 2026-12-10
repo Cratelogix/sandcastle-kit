@@ -175,7 +175,7 @@ test("every pipeline start asks, before a slot or an agent, and a landing's own 
   const piped = burndown.indexOf("return await pipeline(issue,");
   assert.ok(checked > 0 && asked > checked && piped > asked, "outsiderEdit follows withdrawal() in the attempt and precedes the pipeline");
   // The held ending is returned in place of the pipeline, for a fresh and a carried ticket alike.
-  assert.match(burndown.slice(asked, piped), /outsider\?\.kind === "held"[\s\S]*notes\.push\(\{ issue: issue\.id, kind: "hold", text: outsider\.note \}\)[\s\S]*return heldResolution\(/);
+  assert.match(burndown.slice(asked, piped), /startHold\?\.kind === "held"[\s\S]*notes\.push\(\{ issue: issue\.id, kind: "hold", text: startHold\.note \}\)[\s\S]*return heldResolution\(/);
   assert.ok(!readFileSync(new URL("../src/landing.ts", import.meta.url), "utf8").includes("outsiderEdit"));
 });
 
