@@ -47,9 +47,15 @@ test("a Test seams line inside a fenced block is an example and does not count",
   assert.equal(testSeamsHold("```\nx\n```\nTest seams: the CLI")?.kind, undefined);
 });
 
-test("a later non-empty line counts after an empty one; a line nested under a list item counts", () => {
+test("a second Test seams line that names seams counts after an empty one; a line nested under a list item counts", () => {
   assert.equal(testSeamsHold("Test seams:\n\nmore\n\nTest seams: the CLI"), undefined);
   assert.equal(testSeamsHold("- Scope\n    - Test seams: POST /api/orders\n"), undefined);
+});
+
+test("a placeholder under the heading, or a star bullet with seams, behaves as for a label", () => {
+  assert.equal(testSeamsHold("## Test seams\n\nTBD")?.kind, "held");
+  assert.equal(testSeamsHold("* Test seams: the CLI"), undefined);
+  assert.equal(testSeamsHold("    ````\nTest seams: the CLI"), undefined);
 });
 
 test("a placeholder after the label is held", () => {

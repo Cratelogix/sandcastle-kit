@@ -1,8 +1,8 @@
 // `requireTestSeams`: a ticket must name the public boundaries its tests go through, in a "Test seams" line. The
 // worker takes the named seams as given; no person confirms them. A ticket without the line is held before any agent runs.
 
-const LINE = /^[ \t>*#-]*\**test seams\**[ \t]*:?\**[ \t]*(.*)$/i;
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+const LINE = /^[ \t>#-]*(?:\*[ \t]+)?\**test seams\**[ \t]*:?\**[ \t]*(.*)$/i;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 // A label with nothing real after it: a placeholder is not a seam.
 const PLACEHOLDER = /^[\s:.*_-]*(tbd|tba|todo|none|n\/a|na|unknown)?[\s.*_-]*$/i;
 
@@ -26,7 +26,7 @@ const names = (lines: string[]): boolean => {
     if (!PLACEHOLDER.test(m[1])) return true;
     // A heading names its seams on the next non-blank line, which must hold words and not be another heading.
     const below = live.slice(i + 1).find((l) => l.trim() !== "");
-    return /^[ \t>*]*#/.test(line) && below !== undefined && /^[^#]*\w/.test(below);
+    return /^[ \t>*]*#/.test(line) && below !== undefined && /^[^#]*\w/.test(below) && !PLACEHOLDER.test(below);
   });
 };
 
