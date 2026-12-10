@@ -58,6 +58,13 @@ test("a placeholder under the heading, or a star bullet with seams, behaves as f
   assert.equal(testSeamsHold("    ````\nTest seams: the CLI"), undefined);
 });
 
+test("an empty heading with closing hashes is held, and long punctuation is checked in linear time", () => {
+  assert.equal(testSeamsHold("## Test seams ##")?.kind, "held");
+  const t = Date.now();
+  testSeamsHold(`Test seams: ${".".repeat(60000)}x`);
+  assert.ok(Date.now() - t < 1000);
+});
+
 test("a placeholder after the label is held", () => {
   for (const v of ["TBD", "none", "n/a", "TODO."]) assert.equal(testSeamsHold(`Test seams: ${v}`)?.kind, "held", v);
 });

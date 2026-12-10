@@ -4,7 +4,7 @@
 const LINE = /^[ \t>#-]*(?:\*[ \t]+)?\**test seams\**[ \t]*:?\**[ \t]*(.*)$/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 // A label with nothing real after it: a placeholder is not a seam.
-const PLACEHOLDER = /^[\s:.*_-]*(tbd|tba|todo|none|n\/a|na|unknown)?[\s.*_-]*$/i;
+const PLACEHOLDER = /^[\s:.*_#-]*(?:(?:tbd|tba|todo|none|n\/a|na|unknown)[\s.*_#-]*)?$/i;
 
 /** True when `lines` holds a Test seams line that names seams: text after it, or for a heading, a line of words below it. */
 const names = (lines: string[]): boolean => {
