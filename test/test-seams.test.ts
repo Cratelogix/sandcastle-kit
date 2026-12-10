@@ -47,6 +47,11 @@ test("a Test seams line inside a fenced block is an example and does not count",
   assert.equal(testSeamsHold("```\nx\n```\nTest seams: the CLI")?.kind, undefined);
 });
 
+test("a later non-empty line counts after an empty one; an indented example does not", () => {
+  assert.equal(testSeamsHold("Test seams:\n\nmore\n\nTest seams: the CLI"), undefined);
+  assert.equal(testSeamsHold("Example:\n\n    Test seams: the /v1 route\n")?.kind, "held");
+});
+
 test("requireTestSeams that is not true or false is refused when the config loads", async () => {
   const root = mkdtempSync(join(tmpdir(), "sc-seams-"));
   mkdirSync(join(root, ".sandcastle"));
