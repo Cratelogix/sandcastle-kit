@@ -264,8 +264,8 @@ export type ProjectConfig = {
   repair?: { attempts?: number; maxIterations?: number; idleTimeoutSeconds?: number };
 };
 
-export type Project = Required<Omit<ProjectConfig, "dockerfile" | "requireTestSeams" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "tracker" | "autonomy" | "claudeCode" | "herdr" | "pnpmStore" | "changelog" | "cpus" | "memory" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv">> &
-  Pick<ProjectConfig, "dockerfile" | "requireTestSeams" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "autonomy" | "claudeCode" | "herdr" | "changelog" | "cpus" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv"> & {
+export type Project = Required<Omit<ProjectConfig, "dockerfile" | "requireTestSeams" | "afterPr" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "tracker" | "autonomy" | "claudeCode" | "herdr" | "pnpmStore" | "changelog" | "cpus" | "memory" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv">> &
+  Pick<ProjectConfig, "dockerfile" | "requireTestSeams" | "afterPr" | "rules" | "protectedPaths" | "unheldPaths" | "blockers" | "autonomy" | "claudeCode" | "herdr" | "changelog" | "cpus" | "usagePause" | "loadPause" | "keepWarm" | "autoCompactWindow" | "gateEnv" | "agentEnv"> & {
     root: string;
     /** `memory` in bytes, or `false` for no limit; unset, the run resolves the default (`memoryLimit`, src/size.ts). */
     memory?: number | false;
