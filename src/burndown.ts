@@ -4407,8 +4407,10 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       }
     })();
     if (called) return { kind: "not begun", why: { kind: "withdrawn", reason: called.reason } };
-    // At every pipeline's start and only there (landing asks `withdrawal` alone): an outsider's edit after the label.
-    const outsider = (await outsiderEdit(tracker, issue.id, turn?.runStart ?? Date.parse(runId))) ?? (project.requireTestSeams ? testSeamsHold(issue.body) : undefined);
+    // At every pipeline's start and only there (landing asks `withdrawal` alone): an outsider's edit after the label,
+    // then, with `requireTestSeams`, a body with no Test seams line. Either holds the ticket.
+    const edited = await outsiderEdit(tracker, issue.id, turn?.runStart ?? Date.parse(runId));
+    const outsider = edited ?? (project.requireTestSeams ? testSeamsHold(issue.body) : undefined);
     if (outsider?.kind === "unread") {
       console.log(`${ref(issue.id)}: ${outsider.why}.`);
       return { kind: "not begun", why: { kind: "unchecked", reason: outsider.why } };
