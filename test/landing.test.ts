@@ -246,3 +246,19 @@ test("land pr pushes the branch and opens a PR titled as the ticket, and merges 
   assert.match(opened[0].body.trimEnd(), /Closes #1$/);
   assert.equal(states["1"].note, "PR open: https://github.com/o/r/pull/9");
 });
+
+test("land pr leaves a ticket with an unmet criterion open: the body says Refs, and a rewritten branch is pushed again", async () => {
+  const root = makeRepo({ 1: { "a.txt": "a\n" } });
+  const remote = join(TMP, `remote${n++}.git`);
+  git(TMP, "init", "-q", "--bare", remote);
+  git(root, "remote", "add", "origin", remote);
+  git(root, "push", "-q", "origin", "main:refs/heads/agent/issue-1");
+  const bodies: string[] = [];
+  const pr = async (a: { body: string }) => (bodies.push(a.body), "u");
+  const { land } = harness(root, { land: "pr", pr });
+  const o = outcome(root, "1", { unmet: true });
+  await land(o);
+  assert.match(bodies[0].trimEnd(), /Refs #1$/);
+  assert.doesNotMatch(bodies[0], /Closes/);
+  assert.equal(git(remote, "rev-parse", "agent/issue-1"), o.head, "diverged remote branch replaced");
+});

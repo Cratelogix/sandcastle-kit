@@ -431,12 +431,12 @@ export const slotTurn = async (wanted: { n: number }, pause = 1000) => {
 export type PrArgs = { title: string; body: string; branch: string; base: string; root: string };
 
 /** The PR body's three sections (Summary, Evidence, Merge Danger), ending `Closes <ref>`. */
-export const prBody = (o: { branch: string; commits: string; gateNames: string; report?: string; overrun: string[]; ref: string }) =>
+export const prBody = (o: { branch: string; commits: string; gateNames: string; report?: string; overrun: string[]; ref: string; unmet?: boolean }) =>
   [
     `## Summary\n\n${o.report?.trim() || o.commits}`,
     `## Evidence\n\nGates passed on \`${o.branch}\`: ${o.gateNames}.`,
     `## Merge Danger\n\n${o.overrun.length ? `Changes beyond the ticket's Touches line: ${o.overrun.join(", ")}.` : "None found: no path outside the ticket's Touches line."}`,
-    `Closes ${o.ref}`,
+    `${o.unmet ? "Refs" : "Closes"} ${o.ref}`,
   ].join("\n\n");
 
 const ghPr = async ({ title, body, branch, base, root }: PrArgs) => {
@@ -560,9 +560,10 @@ export const landOne = async (ctx: LandContext, o: Landable, at?: { slotWaited?(
         report: reports.get(o.issue),
         overrun,
         ref: ref(o.issue),
+        unmet: !!o.unmet,
       });
-      // Pushed by sha, as the gates vouched for it; the local branch name is the remote's.
-      await host.write(() => sh("git", ["push", "--force-with-lease", "origin", `${o.head!}:refs/heads/${o.branch}`], root), trackerMade(root));
+      // Pushed by sha, as the gates vouched for it. Forced: the branch is the kit's own, and a rerun may have rewritten it.
+      await host.write(() => sh("git", ["push", "--force", "origin", `${o.head!}:refs/heads/${o.branch}`], root), trackerMade(root));
       const url = await (ctx.pr ?? ghPr)({ title, body, branch: o.branch, base, root });
       return { kind: "pr-opened", url };
     } catch (error) {
