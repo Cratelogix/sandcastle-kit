@@ -47,9 +47,17 @@ test("a Test seams line inside a fenced block is an example and does not count",
   assert.equal(testSeamsHold("```\nx\n```\nTest seams: the CLI")?.kind, undefined);
 });
 
-test("a later non-empty line counts after an empty one; an indented example does not", () => {
+test("a later non-empty line counts after an empty one; a line nested under a list item counts", () => {
   assert.equal(testSeamsHold("Test seams:\n\nmore\n\nTest seams: the CLI"), undefined);
-  assert.equal(testSeamsHold("Example:\n\n    Test seams: the /v1 route\n")?.kind, "held");
+  assert.equal(testSeamsHold("- Scope\n    - Test seams: POST /api/orders\n"), undefined);
+});
+
+test("a placeholder after the label is held", () => {
+  for (const v of ["TBD", "none", "n/a", "TODO."]) assert.equal(testSeamsHold(`Test seams: ${v}`)?.kind, "held", v);
+});
+
+test("a fence line with an info string does not close an open block", () => {
+  assert.equal(testSeamsHold("```text\n```python\nTest seams: fake route\n```\n")?.kind, "held");
 });
 
 test("requireTestSeams that is not true or false is refused when the config loads", async () => {

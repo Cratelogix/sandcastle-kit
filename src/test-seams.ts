@@ -2,24 +2,28 @@
 // worker takes the named seams as given; no person confirms them. A ticket without the line is held before any agent runs.
 
 const LINE = /^[ \t>*#-]*\**test seams\**[ \t]*:?\**[ \t]*(.*)$/i;
-const FENCE = /^[ \t]*(`{3,}|~{3,})/;
+const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+// A label with nothing real after it: a placeholder is not a seam.
+const PLACEHOLDER = /^[\s:.*_-]*(tbd|tba|todo|none|n\/a|na|unknown)?[\s.*_-]*$/i;
 
 /** True when `lines` holds a Test seams line that names seams: text after it, or for a heading, a line of words below it. */
 const names = (lines: string[]): boolean => {
   let fence: string | undefined;
   const live: string[] = [];
-  // A fenced block and an indented code block are examples, not the ticket's own line.
+  // A fenced block is an example, not the ticket's own line.
   for (const line of lines) {
-    const f = FENCE.exec(line)?.[1];
+    const m = FENCE.exec(line);
+    const f = m?.[1];
     if (fence) {
-      if (f && f[0] === fence[0] && f.length >= fence.length) fence = undefined;
+      // A closing fence carries no info string.
+      if (f && f[0] === fence[0] && f.length >= fence.length && m![2].trim() === "") fence = undefined;
     } else if (f) fence = f;
-    else if (!/^( {4}|\t)/.test(line)) live.push(line);
+    else live.push(line);
   }
   return live.some((line, i) => {
     const m = LINE.exec(line);
     if (!m) return false;
-    if (m[1].trim() !== "") return true;
+    if (!PLACEHOLDER.test(m[1])) return true;
     // A heading names its seams on the next non-blank line, which must hold words and not be another heading.
     const below = live.slice(i + 1).find((l) => l.trim() !== "");
     return /^[ \t>*]*#/.test(line) && below !== undefined && /^[^#]*\w/.test(below);
