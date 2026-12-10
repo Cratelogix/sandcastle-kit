@@ -81,7 +81,7 @@ const opener = (root: string): Ctx["opener"] => async (branch) => {
 };
 
 // `landed` is shared by the calls of one test, as one run's landing record is.
-const harness = (root: string, over: { land?: "merge" | "squash"; dryRun?: boolean; landed?: Ctx["landed"]; withdrawal?: Ctx["withdrawal"]; failClose?: boolean } = {}) => {
+const harness = (root: string, over: { land?: "merge" | "squash" | "pr"; pr?: Ctx["pr"]; dryRun?: boolean; landed?: Ctx["landed"]; withdrawal?: Ctx["withdrawal"]; failClose?: boolean } = {}) => {
   const calls: string[] = [];
   const states: Record<string, { state?: string; note?: string | null }> = {};
   const tracker = {
@@ -91,6 +91,7 @@ const harness = (root: string, over: { land?: "merge" | "squash"; dryRun?: boole
       calls.push(`close ${id}`);
     },
     hold: (id: string) => void calls.push(`hold ${id}`),
+    get: (id: string) => ({ id, title: "Kit fork opens a PR per ticket", body: "", open: true, held: false }),
   };
   const project = { root, name: "fixture", baseBranch: "main", land: over.land ?? "merge", generated: [], gates: [], setup: [] } as unknown as Project;
   const ctx: Ctx = {
@@ -106,6 +107,7 @@ const harness = (root: string, over: { land?: "merge" | "squash"; dryRun?: boole
     host: createHostGit(project, gitFingerprint(project)),
     gate: async () => ({ gates: [], failures: [] }),
     landed: over.landed ?? new Map(),
+    ...(over.pr && { pr: over.pr }),
   };
   // landOne writes no verdict: the ledger records the ending, as burndown's `tell` hands it over.
   const ledger = createLedger({
@@ -218,4 +220,45 @@ test("the tracker's word wins: withdrawn, taken back, and a failed close still c
   assert.equal(broken.states["3"].note, "merged; closing the ticket failed");
   // The error is a fact landing returns: the closing summary names it.
   assert.equal((broken.states["3"] as { closeFailed?: string }).closeFailed, "gh is down");
+});
+
+test("land pr pushes the branch and opens a PR titled as the ticket, and merges and closes nothing", async () => {
+  const root = makeRepo({ 1: { "a.txt": "a\n" } });
+  const remote = join(TMP, `remote${n++}.git`);
+  git(TMP, "init", "-q", "--bare", remote);
+  git(root, "remote", "add", "origin", remote);
+  const opened: { title: string; body: string; branch: string; base: string }[] = [];
+  const pr = async (a: (typeof opened)[number]) => (opened.push(a), "https://github.com/o/r/pull/9");
+  const before = git(root, "rev-parse", "main");
+  const { land, calls, states } = harness(root, { land: "pr", pr });
+  const landed = await land(outcome(root, "1"));
+  assert.deepEqual(landed, { kind: "pr-opened", url: "https://github.com/o/r/pull/9" });
+  assert.equal(git(root, "rev-parse", "main"), before, "nothing merged into main");
+  assert.equal(git(remote, "rev-parse", "agent/issue-1"), git(root, "rev-parse", "agent/issue-1"), "branch pushed");
+  assert.deepEqual(calls, [], "ticket not closed");
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].title, "Kit fork opens a PR per ticket");
+  assert.equal(opened[0].branch, "agent/issue-1");
+  assert.equal(opened[0].base, "main");
+  assert.match(opened[0].body, /## Summary/);
+  assert.match(opened[0].body, /## Evidence/);
+  assert.match(opened[0].body, /## Merge Danger/);
+  assert.match(opened[0].body.trimEnd(), /Closes #1$/);
+  assert.equal(states["1"].note, "PR open: https://github.com/o/r/pull/9");
+});
+
+test("land pr leaves a ticket with an unmet criterion open: the body says Refs, and a rewritten branch is pushed again", async () => {
+  const root = makeRepo({ 1: { "a.txt": "a\n" } });
+  const remote = join(TMP, `remote${n++}.git`);
+  git(TMP, "init", "-q", "--bare", remote);
+  git(root, "remote", "add", "origin", remote);
+  git(root, "push", "-q", "origin", "main:refs/heads/agent/issue-1");
+  const bodies: string[] = [];
+  const pr = async (a: { body: string }) => (bodies.push(a.body), "u");
+  const { land } = harness(root, { land: "pr", pr });
+  const o = outcome(root, "1", { unmet: true });
+  await land(o);
+  assert.match(bodies[0].trimEnd(), /Refs #1$/);
+  assert.doesNotMatch(bodies[0], /Closes/);
+  assert.equal(git(remote, "rev-parse", "agent/issue-1"), o.head, "diverged remote branch replaced");
 });

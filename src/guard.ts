@@ -1479,8 +1479,11 @@ export const addWorktree = async (project: Project, branch: string, limitMs = wo
     exists = false;
   }
   // The base tip a new branch is cut from: `staleBaseParents` reads it when the base is later rewritten under a branch that never merged it.
-  const forkedFrom = exists ? undefined : sh("git", ["rev-parse", "--verify", `${project.baseBranch}^{commit}`], project.root);
-  const args = [...flags, "worktree", "add", ...(exists ? [path, branch] : ["-b", branch, path, project.baseBranch])];
+  // `land: "pr"`: GitHub's base, fetched now, is what a ticket builds on; the local base is never merged into.
+  if (!exists && project.land === "pr") sh("git", ["fetch", "--quiet", "origin", project.baseBranch], project.root);
+  const start = project.land === "pr" ? `origin/${project.baseBranch}` : project.baseBranch;
+  const forkedFrom = exists ? undefined : sh("git", ["rev-parse", "--verify", `${start}^{commit}`], project.root);
+  const args = [...flags, "worktree", "add", ...(exists ? [path, branch] : ["-b", branch, path, start])];
   await new Promise<void>((resolve, reject) => {
     let settled = false;
     // The limit is the kit's own timer, not `execFile`'s: that one waits for the pipes to close, which a filter git started holds open.
