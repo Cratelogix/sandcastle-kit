@@ -15,7 +15,7 @@
 // branch delete. The worker moves the run's expected base with each write, so the `.git` check
 // the pipelines make after their sandbox closes still catches any other movement of the base.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { posix } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Project } from "./config.ts";
@@ -439,6 +439,21 @@ export const prBody = (o: { branch: string; commits: string; gateNames: string; 
     `${o.unmet ? "Refs" : "Closes"} ${o.ref}`,
   ].join("\n\n");
 
+/**
+ * `afterPr`: runs the project's command for a PR just opened, detached so it outlives the run. `{pr}` and `{url}` in an
+ * argument are replaced; the command starts in the project root. A command that cannot start never undoes the PR.
+ */
+export const startAfterPr = (argv: string[] | undefined, url: string, root: string) => {
+  if (!argv?.length) return;
+  const pr = url.match(/(\d+)\/?$/)?.[1] ?? "";
+  const [cmd, ...args] = argv.map((a) => a.replaceAll("{pr}", pr).replaceAll("{url}", url));
+  try {
+    const child = spawn(cmd, args, { cwd: root, detached: true, stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+  } catch {}
+};
+
 const ghPr = async ({ title, body, branch, base, root }: PrArgs) => {
   // A rerun of a ticket whose PR is open reuses it: the push above already updated it.
   const open = sh("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty"], root);
@@ -565,6 +580,7 @@ export const landOne = async (ctx: LandContext, o: Landable, at?: { slotWaited?(
       // Pushed by sha, as the gates vouched for it. Forced: the branch is the kit's own, and a rerun may have rewritten it.
       await host.write(() => sh("git", ["push", "--force", "origin", `${o.head!}:refs/heads/${o.branch}`], root), trackerMade(root));
       const url = await (ctx.pr ?? ghPr)({ title, body, branch: o.branch, base, root });
+      startAfterPr(project.afterPr, url, root);
       return { kind: "pr-opened", url };
     } catch (error) {
       if (error instanceof LandingStop) throw error;
