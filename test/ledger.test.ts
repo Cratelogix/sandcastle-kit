@@ -194,6 +194,7 @@ const ROWS: Row[] = [
     "not merged (a person acts)",
   ],
   ["failed to land", landing({ kind: "not-landed", reason: "No space left on device" }), { report: REPORT }, "not landed - No space left on device", "not landed - failed to land", "failed to land (a person acts)", `comment: ${REPORTED}`],
+  ["a PR opened", landing({ kind: "pr-opened", url: "https://github.com/o/r/pull/9" }), {}, "held - PR open: https://github.com/o/r/pull/9", "held - PR open: https://github.com/o/r/pull/9", "needs a human (a person acts)"],
   ["a dry run's merge", landing({ kind: "dry-run" }), { dryRun: true }, "ready - dry run: would merge", "green - dry run: gated green, would merge"],
   ["a dry run's close", landing({ kind: "dry-run" }, "merged-earlier"), { dryRun: true }, "ready - dry run: would close", "merged - merged-earlier"],
   [
@@ -296,6 +297,7 @@ test("the table has a row for every ending kind, every landing and every pipelin
   const endings: Record<TicketEnding["kind"], true> = { landing: true, pipeline: true, conflict: true, crashed: true, stopped: true, "not begun": true, waiting: true, parked: true };
   const landings: Record<Landed["kind"], true> = {
     merged: true,
+    "pr-opened": true,
     conflict: true,
     red: true,
     held: true,

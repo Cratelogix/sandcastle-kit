@@ -75,6 +75,10 @@ Read the diff a few files at a time (`git diff {{TARGET_BRANCH}}...HEAD -- <path
 {{KIT_PROTECTED}}
 {{KIT_PROJECT_RULES}}
 
+# The code-review skill
+
+When the project has a `CODING_STANDARDS.md` and a `code-review` skill, run that skill over this branch before you finish: fixed point `git merge-base origin/main HEAD` (the base `{{TARGET_BRANCH}}` when there is no `origin/main`), spec the ticket above, standards `CODING_STANDARDS.md`. Fix every finding and run the skill again, until it reports none.
+
 # What to do about what you find
 
 **Fix it yourself and commit**, in the same style as the existing commits. Never write an issue-closing keyword (`Closes #N`, `Fixes #N`, `Resolves #N`) in a commit: the kit decides whether the ticket closes, and one left partly done must stay open when the branch reaches the default branch; write `(#N)` to refer to it. You are not writing a

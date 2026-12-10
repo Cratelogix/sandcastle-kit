@@ -353,6 +353,13 @@ const describeLanding = (e: Extract<TicketEnding, { kind: "landing" }>, c: Conte
           tracker: comment(notLandedComment(c.report, undefined, { branch: g.branch, base: c.base, with: landed.with, gates: landed.gates, failing: landed.failing, seen: landed.seen })),
         };
       }
+      // `land: "pr"`: the work waits on GitHub's merge, which closes the ticket; the kit writes nothing to the tracker.
+      case "pr-opened":
+        return {
+          record: { state: "held", note: `PR open: ${landed.url}` },
+          outcome: { kind: "held", text: `PR open: ${landed.url}` },
+          view: NEEDS_A_HUMAN,
+        };
       case "held": {
         const also = c.report ? `\n\n${c.report}` : "";
         const text =
@@ -715,6 +722,7 @@ export const accountLanding = (entries: Iterable<Entry>): Landings => {
         l.notLanded++;
         break;
       case "held":
+      case "pr-opened":
       case "taken-back":
         l.needsHuman++;
         break;

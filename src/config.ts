@@ -213,8 +213,10 @@ export type ProjectConfig = {
    * How a green branch lands on the base branch. `merge` (default): a merge commit, the branch's
    * own commits kept. `squash`: one commit holding the branch's whole change, with the same
    * subject; the branch is deleted once landed. `sandcastle land` and a regenerating landing follow it too.
+   * `pr`: nothing merges here; the branch is pushed to `origin`, a pull request is opened, and GitHub closes the
+   * ticket on merge. Tickets start from `origin/<baseBranch>`, fetched at ticket start.
    */
-  land?: "merge" | "squash";
+  land?: "merge" | "squash" | "pr";
   /**
    * Committed files a command writes (a minified stylesheet, a data file built from JSON). A merge
    * conflict confined to these paths is resolved by taking either side and running `regen` in the
@@ -610,8 +612,8 @@ export const loadProject = async (root = process.cwd()): Promise<Project> => {
     const problem = mountProblem(root, m);
     if (problem) throw new MountRefused(`${CONFIG_PATH}: ${problem}`);
   }
-  if (config.land !== undefined && config.land !== "merge" && config.land !== "squash") {
-    throw new OperatorError(`${CONFIG_PATH}: land must be "merge" or "squash", not ${JSON.stringify(config.land)}.`);
+  if (config.land !== undefined && config.land !== "merge" && config.land !== "squash" && config.land !== "pr") {
+    throw new OperatorError(`${CONFIG_PATH}: land must be "merge", "squash" or "pr", not ${JSON.stringify(config.land)}.`);
   }
   if (config.claudeCode !== undefined && !isClaudeSetting(config.claudeCode)) {
     throw new OperatorError(

@@ -17,6 +17,10 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
   image would also apply to the CLI. Set such a variable with `ENV` in the project's Dockerfile.
   (#1055)
 
+### Added
+
+- **`land: "pr"`.** A green ticket's branch is pushed to `origin` and a pull request is opened; nothing is merged locally and the ticket stays open until GitHub merges the PR. Tickets start from `origin/<baseBranch>`, fetched at ticket start. The review pass runs the project's `code-review` skill when it has a `CODING_STANDARDS.md`.
+
 ### Fixed
 
 - **A live run is no longer read as ended when `ps` fails once.** Under load a `ps` can fail on its

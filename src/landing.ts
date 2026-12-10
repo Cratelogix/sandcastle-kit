@@ -127,7 +127,7 @@ export const mergeBranch = (root: string, branch: string, head: string, ticket: 
 //   the branch exists - unaffected.
 // A squash leaves no MERGE_HEAD, so `git merge --abort` refuses it; `git reset --merge` undoes the
 // staged squash and keeps unrelated local changes.
-export const abortLanding = (root: string, mode: "merge" | "squash") =>
+export const abortLanding = (root: string, mode: "merge" | "squash" | "pr") =>
   sh("git", mode === "squash" ? ["reset", "--merge"] : ["merge", "--abort"], root);
 
 
@@ -328,6 +328,8 @@ export type LandContext = {
   gateNames: string;
   /** What the agents reported, by ticket, for the closing comment and a hold. */
   reports: Map<string, string>;
+  /** `land: "pr"`: opens the pull request for a pushed branch and returns its URL. Default: `gh pr create`, as whoever `gh` is signed in as. */
+  pr?: (args: PrArgs) => Promise<string>;
   run: LandingRecord;
   dryRun: boolean;
   /** Opens a sandbox on a branch, for redoing a conflict confined to generated files. */
@@ -426,6 +428,23 @@ export const slotTurn = async (wanted: { n: number }, pause = 1000) => {
   while (wanted.n > 0) await new Promise((r) => setTimeout(r, pause));
 };
 
+export type PrArgs = { title: string; body: string; branch: string; base: string; root: string };
+
+/** The PR body's three sections (Summary, Evidence, Merge Danger), ending `Closes <ref>`. */
+export const prBody = (o: { branch: string; commits: string; gateNames: string; report?: string; overrun: string[]; ref: string }) =>
+  [
+    `## Summary\n\n${o.report?.trim() || o.commits}`,
+    `## Evidence\n\nGates passed on \`${o.branch}\`: ${o.gateNames}.`,
+    `## Merge Danger\n\n${o.overrun.length ? `Changes beyond the ticket's Touches line: ${o.overrun.join(", ")}.` : "None found: no path outside the ticket's Touches line."}`,
+    `Closes ${o.ref}`,
+  ].join("\n\n");
+
+const ghPr = async ({ title, body, branch, base, root }: PrArgs) => {
+  // A rerun of a ticket whose PR is open reuses it: the push above already updated it.
+  const open = sh("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty"], root);
+  return open || sh("gh", ["pr", "create", "--title", title, "--body", body, "--head", branch, "--base", base], root);
+};
+
 export type Landed =
   /** `overrun`: the paths it changed beyond its ticket's `Touches:` line, which the close comment names. */
   | { kind: "merged"; regenerated?: { files: string[]; regen: string[] }; squashed?: boolean; overrun?: string[] }
@@ -447,6 +466,8 @@ export type Landed =
   | { kind: "close-failed"; error: string; regenerated?: { files: string[]; regen: string[] }; squashed?: boolean; overrun?: string[] }
   /** Merged, with an acceptance criterion left undone (`unmet`): the ticket stays open, and the next run picks up the remainder. */
   | { kind: "partly-done"; unmet: string; regenerated?: { files: string[]; regen: string[] }; squashed?: boolean; overrun?: string[] }
+  /** `land: "pr"`: the branch is pushed and a PR is open; nothing merged, and the ticket stays open until GitHub closes it on merge. */
+  | { kind: "pr-opened"; url: string }
   | { kind: "dry-run" };
 
 /** The sandbox that redoes a landing could not start under the `.git` check: the run stops. */
@@ -529,6 +550,27 @@ export const landOne = async (ctx: LandContext, o: Landable, at?: { slotWaited?(
     return { kind: "dry-run" };
   }
 
+  if (project.land === "pr") {
+    try {
+      const title = (await readTicketState(tracker, o.issue)).title;
+      const body = prBody({
+        branch: o.branch,
+        commits: sh("git", ["log", "--format=- %s", `${base}..${o.head!}`], root),
+        gateNames,
+        report: reports.get(o.issue),
+        overrun,
+        ref: ref(o.issue),
+      });
+      // Pushed by sha, as the gates vouched for it; the local branch name is the remote's.
+      await host.write(() => sh("git", ["push", "--force-with-lease", "origin", `${o.head!}:refs/heads/${o.branch}`], root), trackerMade(root));
+      const url = await (ctx.pr ?? ghPr)({ title, body, branch: o.branch, base, root });
+      return { kind: "pr-opened", url };
+    } catch (error) {
+      if (error instanceof LandingStop) throw error;
+      return { kind: "not-landed", reason: `could not open a pull request: ${errorLine(error)}` };
+    }
+  }
+
   // The landed tickets this branch has never seen: the base gained them after it forked.
   const since = () => [...landed].filter(([, r]) => !isAncestor(root, r.commit, o.head!));
   // Recorded as the landing happens, while the files and the commit are at hand.
@@ -582,7 +624,7 @@ export const landOne = async (ctx: LandContext, o: Landable, at?: { slotWaited?(
   if (isAncestor(root, before, o.head!)) {
     try {
       // The commit the gates passed on, not whatever the branch names now.
-      await host.write(() => mergeBranch(root, o.branch, o.head!, ref(o.issue), project.land, !!o.unmet), landingMade(root, o.head!, project.land));
+      await host.write(() => mergeBranch(root, o.branch, o.head!, ref(o.issue), project.land === "squash" ? "squash" : "merge", !!o.unmet), landingMade(root, o.head!, project.land === "squash" ? "squash" : "merge"));
     } catch (error) {
       // The write was refused before it ran: nothing to abort, and no git may run on the host now.
       if (error instanceof LandingStop) throw error;
