@@ -9,6 +9,10 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Added
+
+- **`afterPr`: a command started detached after each pull request `land: "pr"` opens.** Refs Cratelogix/music-catalog-manager#208.
+
 ### Upgrading
 
 - **A `gateEnv` or `agentEnv` that names a variable the dynamic loader reads (`LD_*`, `DYLD_*`) is

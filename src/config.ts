@@ -218,6 +218,11 @@ export type ProjectConfig = {
    */
   land?: "merge" | "squash" | "pr";
   /**
+   * With `land: "pr"`: a command (argv, `{pr}` and `{url}` replaced) started detached in the project root after each
+   * pull request is opened, so a watcher can carry the PR to its merge after the run ends. Its failure to start is ignored.
+   */
+  afterPr?: string[];
+  /**
    * Committed files a command writes (a minified stylesheet, a data file built from JSON). A merge
    * conflict confined to these paths is resolved by taking either side and running `regen` in the
    * sandbox, then committing; any other conflicting file still conflicts. A path is a file, or a
@@ -299,7 +304,7 @@ export const hostPnpmStore = (root: string, timeout = 20_000): { path: string } 
 // Every key a config may hold, and those of its nested objects. An unknown one - a typo such as
 // `concurency` - was ignored without a word, and the run went on with the default.
 const KEYS = ["name", "baseBranch", "tracker", "label", "concurrency", "cpus", "memory", "herdr", "autonomy", "usagePause", "loadPause", "keepWarm", "autoCompactWindow", "claudeCode", "dockerfile", "mounts", "setup", "gateEnv", "agentEnv", "pnpmStore", "lean", "gates",
-  "hookTests", "protectedPaths", "unheldPaths", "land", "generated", "blockers", "rules", "changelog", "implement", "review", "repair"];
+  "hookTests", "protectedPaths", "unheldPaths", "land", "afterPr", "generated", "blockers", "rules", "changelog", "implement", "review", "repair"];
 const NESTED: Record<string, string[]> = {
   lean: ["keep", "dropHooks"],
   implement: ["model", "effort", "maxIterations", "idleTimeoutSeconds"],
@@ -614,6 +619,9 @@ export const loadProject = async (root = process.cwd()): Promise<Project> => {
   }
   if (config.land !== undefined && config.land !== "merge" && config.land !== "squash" && config.land !== "pr") {
     throw new OperatorError(`${CONFIG_PATH}: land must be "merge", "squash" or "pr", not ${JSON.stringify(config.land)}.`);
+  }
+  if (config.afterPr !== undefined && (!Array.isArray(config.afterPr) || !config.afterPr.length || !config.afterPr.every((a) => typeof a === "string"))) {
+    throw new OperatorError(`${CONFIG_PATH}: afterPr must be a non-empty list of strings (a command and its arguments), not ${JSON.stringify(config.afterPr)}.`);
   }
   if (config.claudeCode !== undefined && !isClaudeSetting(config.claudeCode)) {
     throw new OperatorError(
