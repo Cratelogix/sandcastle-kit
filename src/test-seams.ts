@@ -1,7 +1,7 @@
 // `requireTestSeams`: a ticket must name the public boundaries its tests go through, in a "Test seams" line. The
 // worker takes the named seams as given; no person confirms them. A ticket without the line is held before any agent runs.
 
-const LINE = /^[ \t>#-]*(?:\*[ \t]+)?\**test seams\**[ \t]*:?\**[ \t]*(.*)$/i;
+const LINE = /^[ \t>#-]*(?:\*[ \t]+)?\**test seams\**(?:[ \t]*:\**[ \t]*(.*)|[ \t]*#*[ \t]*$)/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 // A label with nothing real after it: a placeholder is not a seam.
 const PLACEHOLDER = /^[\s:.*_#-]*(?:(?:tbd|tba|todo|none|n\/a|na|unknown)[\s.*_#-]*)?$/i;
@@ -23,9 +23,10 @@ const names = (lines: string[]): boolean => {
   return live.some((line, i) => {
     const m = LINE.exec(line);
     if (!m) return false;
-    if (!PLACEHOLDER.test(m[1])) return true;
+    const label = m[1] ?? "";
+    if (!PLACEHOLDER.test(label)) return true;
     // An explicit placeholder on the label line is final: the lines below do not rescue it.
-    if (m[1].trim() !== "") return false;
+    if (label.trim() !== "") return false;
     // A heading names its seams on the next non-blank line, which must hold words and not be another heading.
     const below = live.slice(i + 1).find((l) => l.trim() !== "");
     return /^[ \t>*]*#/.test(line) && below !== undefined && /^[^#]*\w/.test(below) && !PLACEHOLDER.test(below);
@@ -34,7 +35,7 @@ const names = (lines: string[]): boolean => {
 
 /** The hold for a ticket body with no non-empty "Test seams" line, or undefined when the ticket names its seams. */
 export const testSeamsHold = (body: string | undefined): { kind: "held"; why: string; note: string } | undefined => {
-  if (names((body ?? "").split(/\r?\n/))) return undefined;
+  if (names((body ?? "").split(/\r\n|[\r\n\u2028\u2029]/))) return undefined;
   const why = "the ticket has no Test seams line naming the public boundaries its tests go through";
   return { kind: "held", why, note: `Sandcastle held this: ${why}. Add the line, then \`sandcastle requeue\` it.` };
 };

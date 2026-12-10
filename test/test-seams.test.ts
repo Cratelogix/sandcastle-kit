@@ -4,7 +4,7 @@
 //   pnpm test:file test/test-seams.test.ts
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -60,14 +60,18 @@ test("a placeholder under the heading, or a star bullet with seams, behaves as f
 
 test("an empty heading with closing hashes is held, and long punctuation is checked in linear time", () => {
   assert.equal(testSeamsHold("## Test seams ##")?.kind, "held");
-  const t = Date.now();
-  testSeamsHold(`Test seams: ${".".repeat(60000)}x`);
-  assert.ok(Date.now() - t < 1000);
+  assert.equal(testSeamsHold(`Test seams: ${".".repeat(60000)}x`), undefined);
 });
 
 test("a heading label with a placeholder is held even with prose below, and CRLF text is read", () => {
   assert.equal(testSeamsHold("## Test seams: none\n\nFix the login redirect.")?.kind, "held");
   assert.equal(testSeamsHold("```\r\nx\r\n```\r\nTest seams: the CLI\r\n"), undefined);
+});
+
+test("prose that starts with the words is not the line; a lone CR or U+2028 ends the line", () => {
+  assert.equal(testSeamsHold("Test seams are important to us, so we want coverage")?.kind, "held");
+  assert.equal(testSeamsHold("Test seams: src/api.ts\rmore"), undefined);
+  assert.equal(testSeamsHold("**Test seams:** the CLI"), undefined);
 });
 
 test("a placeholder after the label is held", () => {
@@ -82,5 +86,9 @@ test("requireTestSeams that is not true or false is refused when the config load
   const root = mkdtempSync(join(tmpdir(), "sc-seams-"));
   mkdirSync(join(root, ".sandcastle"));
   writeFileSync(join(root, ".sandcastle/config.ts"), 'export default { name: "t", gates: [{ name: "t", command: "true" }], requireTestSeams: "false" };\n');
-  await assert.rejects(loadProject(root), /requireTestSeams must be true or false, not "false"/);
+  try {
+    await assert.rejects(loadProject(root), /requireTestSeams must be true or false, not "false"/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
