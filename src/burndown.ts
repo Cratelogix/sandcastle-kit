@@ -4407,11 +4407,13 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       }
     })();
     if (called) return { kind: "not begun", why: { kind: "withdrawn", reason: called.reason } };
-    // At every pipeline's start and only there (landing asks `withdrawal` alone): an outsider's edit after the label.
-    const outsider = (await outsiderEdit(tracker, issue.id, turn?.runStart ?? Date.parse(runId))) ?? (project.requireTestSeams ? testSeamsHold(issue.body) : undefined);
-    if (outsider?.kind === "unread") {
-      console.log(`${ref(issue.id)}: ${outsider.why}.`);
-      return { kind: "not begun", why: { kind: "unchecked", reason: outsider.why } };
+    // At every pipeline's start and only there (landing asks `withdrawal` alone): an outsider's edit after the label,
+    // then, with `requireTestSeams`, a body with no Test seams line. Either holds the ticket.
+    const outsider = await outsiderEdit(tracker, issue.id, turn?.runStart ?? Date.parse(runId));
+    const startHold = outsider ?? (project.requireTestSeams ? testSeamsHold(issue.body) : undefined);
+    if (startHold?.kind === "unread") {
+      console.log(`${ref(issue.id)}: ${startHold.why}.`);
+      return { kind: "not begun", why: { kind: "unchecked", reason: startHold.why } };
     }
     const parkable = (park?: Park): Park => ({
       suspend: async () => {
@@ -4427,9 +4429,9 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
     const result = await (async () => {
       try {
         // Held for a person before it takes a slot or runs an agent: the pipeline's ending is the kit's own hold.
-        if (outsider?.kind === "held") {
-          console.log(`${ref(issue.id)}: ${outsider.why} - held for a human.`);
-          notes.push({ issue: issue.id, kind: "hold", text: outsider.note });
+        if (startHold?.kind === "held") {
+          console.log(`${ref(issue.id)}: ${startHold.why} - held for a human.`);
+          notes.push({ issue: issue.id, kind: "hold", text: startHold.note });
           const branch = `agent/issue-${issue.id}`;
           // A fresh ticket has no branch yet: no commits to count.
           const commits = (() => {
@@ -4439,7 +4441,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
               return 0;
             }
           })();
-          return heldResolution(issue.id, branch, outsider.why, { commits, reviewCommits: 0, gates: [] });
+          return heldResolution(issue.id, branch, startHold.why, { commits, reviewCommits: 0, gates: [] });
         }
         // A pause gives the slot back and waits; the ticket then leases its own, in the time parked. Its worker's slot
         // was gone too when the run was paused as the attempt began.
