@@ -5,7 +5,7 @@ const LINE = /^[ \t>#-]*(?:\*[ \t]+)?\**test seams\**(?:[ \t]*:\**[ \t]*(.*)|[ \
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 // A label with nothing real after it: a placeholder is not a seam.
 // A placeholder word that opens the text is final, whatever words follow it.
-const PLACEHOLDER = /^[\s:.*_#-]*(?:(?:tbd|tba|todo|none|n\/a|na|unknown)(?![\w/])[\s\S]*)?$/i;
+const PLACEHOLDER = /^[\s:.*_#-]*(?:(?:tbd|tba|todo|none|n\/a|na|unknown)(?=\s*(?:$|[,.:;([*_#]|-\s))[\s\S]*)?$/i;
 
 export type Hold = { kind: "held"; why: string; note: string };
 
@@ -19,7 +19,7 @@ const liveLines = (lines: string[]): string[] => {
     if (fence) {
       // A closing fence carries no info string.
       if (f && f[0] === fence[0] && f.length >= fence.length && m![2].trim() === "") fence = undefined;
-    } else if (f) fence = f;
+    } else if (f && !(f[0] === "`" && m![2].includes("`"))) fence = f;
     else live.push(line);
   }
   return live;

@@ -104,3 +104,9 @@ test("long punctuation is read in linear time", () => {
   testSeamsHold(`Test seams: ${".".repeat(60000)}x`);
   assert.ok(Date.now() - t < 1000);
 });
+
+test("a real seam that starts with a placeholder word is kept; a backtick in a fence info string is no fence", () => {
+  assert.equal(testSeamsHold("Test seams: Todo list API"), undefined);
+  assert.equal(testSeamsHold("Test seams: None-of-the-above router"), undefined);
+  assert.equal(testSeamsHold("```a`b\nTest seams: the CLI"), undefined);
+});
