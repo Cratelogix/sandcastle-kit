@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -81,7 +81,7 @@ const opener = (root: string): Ctx["opener"] => async (branch) => {
 };
 
 // `landed` is shared by the calls of one test, as one run's landing record is.
-const harness = (root: string, over: { land?: "merge" | "squash" | "pr"; pr?: Ctx["pr"]; dryRun?: boolean; landed?: Ctx["landed"]; withdrawal?: Ctx["withdrawal"]; failClose?: boolean } = {}) => {
+const harness = (root: string, over: { afterPr?: string[]; land?: "merge" | "squash" | "pr"; pr?: Ctx["pr"]; dryRun?: boolean; landed?: Ctx["landed"]; withdrawal?: Ctx["withdrawal"]; failClose?: boolean } = {}) => {
   const calls: string[] = [];
   const states: Record<string, { state?: string; note?: string | null }> = {};
   const tracker = {
@@ -93,7 +93,7 @@ const harness = (root: string, over: { land?: "merge" | "squash" | "pr"; pr?: Ct
     hold: (id: string) => void calls.push(`hold ${id}`),
     get: (id: string) => ({ id, title: "Kit fork opens a PR per ticket", body: "", open: true, held: false }),
   };
-  const project = { root, name: "fixture", baseBranch: "main", land: over.land ?? "merge", generated: [], gates: [], setup: [] } as unknown as Project;
+  const project = { root, name: "fixture", baseBranch: "main", land: over.land ?? "merge", afterPr: over.afterPr, generated: [], gates: [], setup: [] } as unknown as Project;
   const ctx: Ctx = {
     project,
     tracker: tracker as unknown as Ctx["tracker"],
@@ -261,4 +261,26 @@ test("land pr leaves a ticket with an unmet criterion open: the body says Refs, 
   assert.match(bodies[0].trimEnd(), /Refs #1$/);
   assert.doesNotMatch(bodies[0], /Closes/);
   assert.equal(git(remote, "rev-parse", "agent/issue-1"), o.head, "diverged remote branch replaced");
+});
+
+test("land pr starts the afterPr command detached with the PR number and URL", async () => {
+  const root = makeRepo({ 1: { "a.txt": "a\n" } });
+  const remote = join(TMP, `remote${n++}.git`);
+  git(TMP, "init", "-q", "--bare", remote);
+  git(root, "remote", "add", "origin", remote);
+  const out = join(TMP, `after${n++}.txt`);
+  const pr = async () => "https://github.com/o/r/pull/9";
+  const { land } = harness(root, { land: "pr", pr, afterPr: ["sh", "-c", `echo "$0 $1" > ${out}`, "{pr}", "{url}"] });
+  assert.equal((await land(outcome(root, "1"))).kind, "pr-opened");
+  for (let i = 0; i < 100 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(readFileSync(out, "utf8").trim(), "9 https://github.com/o/r/pull/9");
+});
+
+test("land pr still opens when the afterPr command cannot start", async () => {
+  const root = makeRepo({ 1: { "a.txt": "a\n" } });
+  const remote = join(TMP, `remote${n++}.git`);
+  git(TMP, "init", "-q", "--bare", remote);
+  git(root, "remote", "add", "origin", remote);
+  const { land } = harness(root, { land: "pr", pr: async () => "https://github.com/o/r/pull/9", afterPr: ["/no/such/command"] });
+  assert.equal((await land(outcome(root, "1"))).kind, "pr-opened");
 });

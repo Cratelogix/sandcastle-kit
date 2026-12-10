@@ -68,3 +68,9 @@ test("gateEnv and agentEnv take variable names, and gateEnv no agent credential"
   const project = await load(`export default { ${ok}, gateEnv: ["NPM_TOKEN"], agentEnv: ["SERVICE_KEY"] };\n`);
   assert.deepEqual([project.gateEnv, project.agentEnv], [["NPM_TOKEN"], ["SERVICE_KEY"]]);
 });
+
+test("afterPr takes a non-empty list of strings", async () => {
+  await refused('afterPr: "steward"', /afterPr must be a non-empty list of strings/);
+  await refused("afterPr: []", /afterPr must be a non-empty list of strings/);
+  await load(`export default { ${ok}, afterPr: ["steward", "{pr}"] };\n`);
+});
