@@ -7,7 +7,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const PLACEHOLDER = /^[\s:.*_#-]*(?:(?:tbd|tba|todo|none|n\/a|na|unknown)[\s.*_#-]*)?$/i;
 
 /** True when `lines` holds a Test seams line that names seams: text after it, or for a heading, a line of words below it. */
-const hasSeamLine = (lines: string[]): boolean => {
+const hasNamedSeams = (lines: string[]): boolean => {
   let fence: string | undefined;
   const live: string[] = [];
   // A fenced block is an example, not the ticket's own line.
@@ -35,7 +35,7 @@ const hasSeamLine = (lines: string[]): boolean => {
 
 /** The hold for a ticket body with no non-empty "Test seams" line, or undefined when the ticket names its seams. */
 export const testSeamsHold = (body: string | undefined): { kind: "held"; why: string; note: string } | undefined => {
-  if (hasSeamLine((body ?? "").split(/\r\n|[\r\n\u2028\u2029]/))) return undefined;
+  if (hasNamedSeams((body ?? "").split(/\r\n|[\r\n\u2028\u2029]/))) return undefined;
   const why = "the ticket has no Test seams line naming the public boundaries its tests go through";
   return { kind: "held", why, note: `Sandcastle held this: ${why}. Add the line, then \`sandcastle requeue\` it.` };
 };
