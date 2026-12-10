@@ -38,6 +38,10 @@ test("a heading with only another heading below it is held", () => {
   assert.equal(testSeamsHold("## Test seams\n\n## Details\n\nImplement the feature")?.kind, "held");
 });
 
+test("a heading with only a rule below it is held", () => {
+  assert.equal(testSeamsHold("## Test seams\n\n---\n\n## Details")?.kind, "held");
+});
+
 test("requireTestSeams that is not true or false is refused when the config loads", async () => {
   const root = mkdtempSync(join(tmpdir(), "sc-seams-"));
   mkdirSync(join(root, ".sandcastle"));
