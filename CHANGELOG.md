@@ -12,6 +12,8 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 ### Added
 
 - **`afterPr`: a command started detached after each pull request `land: "pr"` opens.** Refs Cratelogix/music-catalog-manager#208.
+- **A run checks free disk space.** It refuses to start (`NOT STARTED`) under 5 GB free on the project or Docker's data root and warns under 20 GB; `sandcastle doctor` prints a `warn` or `FIX` line beside the build-cache line.
+- **An attached run writes `.sandcastle/logs/run-output.log` too.** It was written only by `--detach`, so after an attached run the file still held the earlier detached run's summary.
 
 ### Upgrading
 

@@ -11,7 +11,8 @@
 //                    open the status pane (Herdr), implement/review/gate/merge;
 //                    the arguments are the same as TICKETS, DRY_RUN and CONCURRENCY;
 //                    --detach (or SANDCASTLE_DETACH=1) starts it as a process of its own,
-//                    output in .sandcastle/logs/run-output.log, and returns once it is going
+//                    output in .sandcastle/logs/run-output.log (an attached run
+//                    writes its output there too), and returns once it is going
 //                    (not with autonomy level 1, which asks a question a detached run cannot);
 //                    a run that would spend ANTHROPIC_API_KEY asks first, and without a
 //                    terminal needs --api-key (or SANDCASTLE_API_KEY=1), which is the yes;
@@ -166,7 +167,7 @@ import { afterTurn, capLine, conflictedIn, confirm, DRAIN_CAP, type DrainEnd, ty
 import { burndown, namedTickets, openOnQueue } from "./burndown.ts";
 import { loadProject, type Project } from "./config.ts";
 import { diskPlaces, diskStartCheck, dockerRootOf } from "./disk.ts";
-import { livePid, pauseRun, recordedExitCode, resumeRun, startDetached, stopRun, waitForRun } from "./detach.ts";
+import { livePid, pauseRun, recordedExitCode, resumeRun, startDetached, stopRun, teeOutputLog, waitForRun } from "./detach.ts";
 import { landTicket, sandboxOpener } from "./land.ts";
 import { assertBaseHasCommit, hooksThatRanClean, requireGreenBase } from "./gates.ts";
 import { assertGitConfigBaseline, assertGitUnchanged, disableHostGitHooks, gitFingerprint, holdAndReap, lockRun, pinHostGitConfig, recordGitConfigEnd, recordGitConfigStart, replaceRefsWarning, tookLines, worktreeRefusal, protectedForTicket, protectedWarning, pruneBackup } from "./guard.ts";
@@ -402,6 +403,8 @@ try {
       // Once for the whole run, every turn included, and before any image, sandbox or model call.
       // An aside: the operator's time at the question is not the start's.
       await clock.aside("API-key question", () => confirmApiKey(projectApiKeySpend(project), "This run", { ask: (q) => askingInPane("asks whether to bill API credits", () => confirm(q)) }));
+      // From here, once nothing can refuse the run, an attached run writes the log too, so it never holds an earlier detached run's summary; the detached child's output already goes there.
+      if (!child) teeOutputLog(root);
       // `drain` keeps its own tally: each turn still prints its closing report, and the last line
       // says how many turns ran, what they landed and why the loop stopped.
       const drain = { turns: 0, landed: 0, last: undefined as DrainTurn | undefined, inRun: new Set<string>(), unblocked: [] as string[], cause: undefined as string | undefined };
