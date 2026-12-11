@@ -10,6 +10,7 @@ import { parseEnv } from "node:util";
 import { doctorApiKeyLine, red } from "./api-key.ts";
 import { linearKey } from "./blockers.ts";
 import { CONFIG_PATH, loadProject, LOCAL_CONFIG_PATH, MountRefused, type Project } from "./config.ts";
+import { diskLines, diskPlaces, dockerRootOf } from "./disk.ts";
 import { OperatorError } from "./errors.ts";
 import { guardFault, type ReasonCode } from "./verdict.ts";
 import { clickHintLine, herdrSettingProblem, resolveClickHint } from "./click-hint.ts";
@@ -841,6 +842,11 @@ export const doctor = async (repoRoot?: string, verify = false, pointToSize = tr
     // Info, never a FIX. Silent when Docker is down.
     const cache = buildCacheLine();
     if (cache) console.log(`info ${cache}`);
+    // Beside it: a full disk fails a run mid-way. Docker's data root is read from `docker info` (silent when it is not there or not readable, as on a VM-backed Docker).
+    for (const d of diskLines(diskPlaces(repoRoot, dockerRootOf(run("docker", ["info", "--format", "{{json .}}"], undefined, 5000))))) {
+      if (d.level === "fix") check(false, d.text, d.fix);
+      else console.log(`warn ${d.text}\n       -> ${d.fix}`);
+    }
     const ignored = run("git", ["-C", repoRoot, "check-ignore", "-q", ".sandcastle/logs/x"]) !== undefined;
     if (hasConfig) check(ignored, ".sandcastle/logs is gitignored", gitignoreFix(repoRoot));
     // The clone's own run settings: said where they come from, and a FIX when git would show the file as untracked (a run starts with it, but `git add -A` would commit it).

@@ -165,6 +165,7 @@ import { blockerProblems, blockerResolver, blockerTicket, commentBlockLine, comm
 import { afterTurn, capLine, conflictedIn, confirm, DRAIN_CAP, type DrainEnd, type DrainTurn, drainStop, drainTurnOf, endOf, endOfDrainStop, followOnTurn, lateQueueLines, lateTickets, mustGateBase, noRerunCause, redBaseExit, rerunList, rerunStartLine, stillOpen, topUpSlots, turnRefusedCause, turnsEndLine } from "./autonomy.ts";
 import { burndown, namedTickets, openOnQueue } from "./burndown.ts";
 import { loadProject, type Project } from "./config.ts";
+import { diskPlaces, diskStartCheck, dockerRootOf } from "./disk.ts";
 import { livePid, pauseRun, recordedExitCode, resumeRun, startDetached, stopRun, waitForRun } from "./detach.ts";
 import { landTicket, sandboxOpener } from "./land.ts";
 import { assertBaseHasCommit, hooksThatRanClean, requireGreenBase } from "./gates.ts";
@@ -326,6 +327,8 @@ try {
       const runtime = child ? undefined : runtimeProblemNow(docker);
       clock.step();
       if (runtime) throw new OperatorError(`${runtime.label}: ${runtime.fix}`);
+      // A disk that fills mid-run fails git's index.lock and truncates files: refused under the hard minimum, warned under the soft one. The detached child trusts its parent's check.
+      if (!child) for (const line of diskStartCheck(diskPlaces(root, dockerRootOf(docker())))) console.log(line);
       if (given.issues) {
         // An argument overrides both names, so the older one is dropped rather than reported as a clash.
         delete process.env.ISSUES;
