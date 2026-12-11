@@ -279,3 +279,19 @@ test("a detached run ignores SIGHUP; an attached one still ends on it", async ()
   assert.notEqual(attached.code, 0);
   assert.doesNotMatch(attached.out, /survived/);
 });
+
+test("an attached run tees its output into run-output.log and moves the detached run's summary aside", () => {
+  const root = mkdtempSync(join(tmpdir(), "sandcastle-tee-"));
+  const log = join(root, OUTPUT_LOG);
+  mkdirSync(dirname(log), { recursive: true });
+  writeFileSync(log, "summary of the earlier detached run\n");
+  // In a process of its own: the test runner reads this one's stdout.
+  const script = `import { teeOutputLog } from ${JSON.stringify(join(KIT, "src/detach.ts"))}; teeOutputLog(process.argv[1]); console.log("attached run line");`;
+  const shown = execFileSync(process.execPath, ["--input-type=module", "-e", script, root], { encoding: "utf8" });
+  assert.match(shown, /attached run line/, "the terminal still gets it");
+  const now = readFileSync(log, "utf8");
+  assert.match(now, /attached run line/);
+  assert.doesNotMatch(now, /earlier detached run/);
+  const archived = execFileSync("sh", ["-c", `cat '${join(dirname(log), "archive")}'/run-output-*.log`], { encoding: "utf8" });
+  assert.match(archived, /earlier detached run/);
+});

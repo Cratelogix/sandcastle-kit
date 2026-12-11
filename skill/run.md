@@ -92,7 +92,7 @@ This continues SKILL.md: run its "Before every action" first.
      A later turn's start repeats only the start lines that changed (versions, limits, pauses, `Lean:`) and says
      `(N start line(s) unchanged from an earlier turn)`; read the first turn's for the rest.
    - **How long.** Once the project has run before, the run prints a rough estimate at its start
-     (detached: in `.sandcastle/logs/run-output.log`). After `--detach` returns (step 2), read the
+     (also in `.sandcastle/logs/run-output.log`, which a detached and an attached run both write). After `--detach` returns (step 2), read the
      log once for the line starting `Estimate` and quote it, as the only estimate you give. Do not
      poll for it or sleep and grep: if it is not there yet (the run is still setting up, or the
      project has no history to estimate from), tell the user so, give no estimate of your own, and
@@ -224,7 +224,7 @@ This continues SKILL.md: run its "Before every action" first.
    their steps under Next step and in the headline's counts (a ticket a later turn ran again shows
    only its latest ending). A turn the loop goes on from says so in one line instead of its steps.
    The earlier turns' other lines (what they merged, the `Autonomy level` lines) are in the run's
-   output only (`.sandcastle/logs/run-output.log` for a detached run). At level `drain`, near its end (and in
+   output only (`.sandcastle/logs/run-output.log`). At level `drain`, near its end (and in
    the summary's Run section) is `Drain: <N> turns, <HH:MM> to <HH:MM> (<span>), <landed> landed (<#refs>), tokens <in> / <out>, stopped because <cause>` (the whole run's span, tickets and tokens; an older run's is `Drain: <N> turns, <landed> landed, stopped because <cause>`); at `2`, `3` and `drain`, a line for each ticket
    queued after the run started that no turn took (a follow-on turn takes the unblocked ones and their late
    dependants when the run would end, once at `2` and `3`): quote the cause and name those tickets in the hand-back. A later turn the checkout

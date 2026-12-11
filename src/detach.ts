@@ -12,7 +12,7 @@
 // usage calls for it (`holdForUsage`), with the cause and the time it resumes at in it.
 
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -193,6 +193,49 @@ export type Detached = {
 };
 
 /**
+ * Gives a run its output log afresh: each run starts its log empty, so the skill's "read every turn's summary"
+ * reads this run alone; the run before is kept in logs/archive/, where it was once overwritten and lost.
+ * Returns the log's path.
+ */
+export const startOutputLog = (root: string): string => {
+  const log = join(root, OUTPUT_LOG);
+  mkdirSync(dirname(log), { recursive: true });
+  if (existsSync(log)) {
+    const archive = join(dirname(log), "archive");
+    mkdirSync(archive, { recursive: true });
+    renameSync(log, join(archive, `run-output-${statSync(log).mtime.toISOString().replace(/[:.]/g, "-")}.log`));
+  }
+  return log;
+};
+
+/**
+ * An attached run's own output also goes to the log (a tee: the terminal still gets it), so the file is never
+ * the summary of an earlier detached run. Only what this process writes to stdout and stderr is caught.
+ * Returns what stops the tee.
+ */
+export const teeOutputLog = (root: string): (() => void) => {
+  const fd = openSync(startOutputLog(root), "w");
+  const out = process.stdout.write;
+  const err = process.stderr.write;
+  const tee = (write: typeof out) =>
+    function (this: unknown, chunk: unknown, ...rest: unknown[]) {
+      try {
+        writeSync(fd, Buffer.from(chunk as string | Uint8Array));
+      } catch {
+        /* a log that cannot be written never stops the run */
+      }
+      return (write as (...a: unknown[]) => boolean).call(this, chunk, ...rest);
+    } as typeof out;
+  process.stdout.write = tee(out);
+  process.stderr.write = tee(err);
+  return () => {
+    process.stdout.write = out;
+    process.stderr.write = err;
+    closeSync(fd);
+  };
+};
+
+/**
  * Starts the run as a detached process and returns once it is going: in Herdr when it has printed
  * where its status view is, elsewhere when it holds the run lock. A run that ends before that is
  * reported with the end of its output. `entry` is what node runs instead of the CLI (a test's
@@ -204,15 +247,7 @@ export const startDetached = async (
   args: string[],
   { entry = cliEntry(), inHerdr, timeoutMs = 60_000, dockerInfo, host }: { entry?: string[]; inHerdr: boolean; timeoutMs?: number; dockerInfo?: string; host?: string },
 ): Promise<Detached> => {
-  const log = join(root, OUTPUT_LOG);
-  mkdirSync(dirname(log), { recursive: true });
-  // Each run starts its log afresh, so the skill's "read every turn's summary" reads this run
-  // alone; the run before is kept in logs/archive/, where it was once overwritten and lost.
-  if (existsSync(log)) {
-    const archive = join(dirname(log), "archive");
-    mkdirSync(archive, { recursive: true });
-    renameSync(log, join(archive, `run-output-${statSync(log).mtime.toISOString().replace(/[:.]/g, "-")}.log`));
-  }
+  const log = startOutputLog(root);
   // The child's stdout and stderr share it.
   const fd = openSync(log, "w");
   const env = { ...process.env, SANDCASTLE_DETACHED: "1" } as NodeJS.ProcessEnv;

@@ -132,7 +132,7 @@ Nothing is asked: the split applies by itself ([Concurrency](concurrency.md#-con
 divides by the run's share (the one slot kept for landing is outside it), not the machine limit, and
 its line says so: `at this run's share now, 1 at a time; shorter as webshop finishes` (a run alone
 prints neither).
-In a detached run the line is in `.sandcastle/logs/run-output.log`.
+The line is in `.sandcastle/logs/run-output.log`, which an attached run writes too.
 A run that shares its project's name with another (a second checkout, say) is named with its folder
 (`site (site-review)`), or its pid (`site (pid 4242)`) where the folder is unknown or alike.
 
@@ -319,7 +319,7 @@ sandcastle stop                       # SIGINT, as Ctrl-C in its terminal would
 
 - **`--detach`** checks what a run checks before it starts - a clean tree on the base branch, no
   other run live, the autonomy level - and refuses with the same message if one fails.
-  The run's output goes to `.sandcastle/logs/run-output.log` (emptied at each start), and the
+  The run's output goes to `.sandcastle/logs/run-output.log` (emptied at each start; an attached run writes it too), and the
   command waits up to a minute for the run's status view, then prints
   `Run started detached (pid <pid>). Status view: pane <id> (tab <id>). Output: ...` (in a
   herdr-core terminal, `Status view: terminal <id>`; in the Herdr app with its mod installed,
@@ -681,7 +681,7 @@ Everything lives under the project's `.sandcastle/`, gitignored by `sandcastle i
 | `logs/base-gates.log` | The full output of red gates on the base commit |
 | `logs/file-shares.log` | Every pair of tickets that started together sharing a mergeable file, one line each, appended at each start and each mid-run release under a `--- <time>, run pid <pid> ---` line per turn (turns over 14 days old are dropped when logs are archived); the screen names each file once |
 | `logs/verify-gates.log` | The gates on the merged base at the end of a run, streamed as a ticket's gates log is (each gate's full output with colour codes stripped, `# <gate> green/RED in Ns`, the wait for a gates slot), whether green or red (`RED TOGETHER`); a run that skipped its verify removes an earlier one. On a red: the run prints the failing tests' names above its excerpt, and the summary's re-gated line names them, and says so when the red tree is exactly one a ticket's own gates passed (the sandbox differs, not the merge) or one a landing sandbox passed (a flaky or order-dependent test). A red verify is run once more first, and the log holds both runs, the second last; red twice with only test timeouts, or with a gate three times its recorded time (the landing's or base gates' time, else the gate's typical time from earlier runs' green base gates and verifies), is called likely load |
-| `logs/run-output.log` | A detached run's output; the run before's is moved to `logs/archive/` when the next one starts (kept 14 days) |
+| `logs/run-output.log` | The last run's output, detached or attached (an attached run tees what it prints into it, the terminal still gets it); the run before's is moved to `logs/archive/` when the next one starts (kept 14 days) |
 | `backup.git` | A bare copy of each `agent/issue-*` branch whose pipeline ended, from which a branch a sandbox deleted is restored ([Safety model](safety.md#-safety-model)). A landing drops a branch's copy; a run's start and `sandcastle clean` drop the copy of a branch whose commits are on the base (merged by hand), and prune the repository once none is left; a deleted unmerged branch keeps its copy, its only one, until `sandcastle clean --all` |
 | `.run/` | The rendered prompts, the lean plan, the green-base record a run skips the base check by (written by that check, by a landing - a merge gated in its sandbox, or a fast-forward of the tree the ticket's own gates passed on - and by the verify, so a drain turn does not gate a commit again, and each names the commit, whose gates proved it and where they ran, so the verify does not run again on a base tip a landing merged in a sandbox, the base check or an earlier verify just proved - never on a fast-forward's, whose gates ran in the ticket's own sandbox; a landing's or the verify's record covers the gates only, so the next base check still runs the hook tests and the git-hook probe, unless the record before it covered both and nothing they read changed in between: a diff touching no hook directory, kept hook script, package manifest, lockfile or protected path), and the update record `kit-updated` |
 | `worktrees/` | Live sandbox worktrees; `sandcastle clean` removes leftovers |
