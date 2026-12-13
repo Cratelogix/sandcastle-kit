@@ -45,3 +45,9 @@ export const testSeamsHold = (body: string | undefined): Hold | undefined => {
   const why = "the ticket has no Test seams line naming the public boundaries its tests go through";
   return { kind: "held", why, note: `Sandcastle held this: ${why}. Add the line, then \`sandcastle requeue\` it.` };
 };
+
+/** The line `queue --lint` and `requeue` print for a ticket the run would hold at its start for the missing line, using the run's own check and reason. */
+export const seamsStartLine = (requireTestSeams: boolean | undefined, ref: string, body: string | undefined): string | undefined => {
+  const hold = requireTestSeams ? testSeamsHold(body) : undefined;
+  return hold && `${ref} would be held at the run's start: ${hold.why}. Add the line before the run.`;
+};

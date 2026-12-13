@@ -171,6 +171,7 @@ import { assertBaseHasCommit, hooksThatRanClean, requireGreenBase } from "./gate
 import { assertGitConfigBaseline, assertGitUnchanged, disableHostGitHooks, gitFingerprint, holdAndReap, lockRun, pinHostGitConfig, recordGitConfigEnd, recordGitConfigStart, replaceRefsWarning, tookLines, worktreeRefusal, protectedForTicket, protectedWarning, pruneBackup } from "./guard.ts";
 import { apply as leanApply, checkHooks, measure as leanMeasure, plan as leanPlan, report as leanReport, reportHookCheck, writePlan } from "./lean.ts";
 import { lintQueue } from "./lint.ts";
+import { seamsStartLine } from "./test-seams.ts";
 import { limit, parseCapArgs, setCap, standing, standingLine } from "./pool.ts";
 import { dockerRunner, preview, previewLines, unlanded } from "./preview.ts";
 import { changelogSince, closingReport, drainTotals, type Facts, findRun, gather, operatorSteps, runLogsRoot, summary } from "./report.ts";
@@ -778,8 +779,11 @@ try {
       // Warn only: a re-run of such a ticket costs a pipeline and ends held for the same paths.
       // Last, and never fatal: a failed re-read of the ticket must not undo a requeue that happened.
       try {
-        const protectedPaths = protectedForTicket(project, id, tracker.get(id).body ?? "");
+        const body = tracker.get(id).body ?? "";
+        const protectedPaths = protectedForTicket(project, id, body);
         if (protectedPaths.length) console.log(`${tracker.ref(id)} ${protectedWarning(protectedPaths)}`);
+        const seams = seamsStartLine(project.requireTestSeams, tracker.ref(id), body);
+        if (seams) console.log(seams);
       } catch {}
       break;
     }
