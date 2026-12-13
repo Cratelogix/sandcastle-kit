@@ -4,6 +4,7 @@
 // ticket text and the base branch's tree: no model calls, no Docker, no writes. The `Touches:`
 // line is an agent-written hint, so every figure here is a rough one.
 
+import { seamsStartLine } from "./test-seams.ts";
 import type { Project } from "./config.ts";
 import { blockerProblems, blockerResolver, openBlockers, refLabel, refsOf } from "./blockers.ts";
 import { protectedAmong, protectedWarning } from "./guard.ts";
@@ -121,6 +122,12 @@ export const lintQueue = async (project: Project, tracker: Tracker, queued: Queu
     if (paths.length) problems.push(`${refOf(t.id)} names paths not on ${project.baseBranch}: ${paths.join(", ")} - new files (call each one new in the ticket's prose, e.g. under ## Fix) or typos?`);
     // Saying "new" changes nothing for a glob: it orders nothing until files exist.
     if (globs.length) problems.push(`${refOf(t.id)}'s Touches globs match no file on ${project.baseBranch}: ${globs.join(", ")} - a glob orders nothing until files exist: name the new files themselves (and call them new under ## Fix), or fix the glob`);
+  }
+
+  // The run's own start check: a ticket it would hold there is a problem now, not 40 minutes into the run.
+  for (const t of queued) {
+    const line = seamsStartLine(project.requireTestSeams, refOf(t.id), t.body);
+    if (line) problems.push(line);
   }
 
   // A ticket whose work lies in a protected path ends held whatever the agent does: said before it costs a pipeline.
