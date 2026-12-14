@@ -511,7 +511,7 @@ const github = (project: Project): Tracker => {
     editedSinceQueued: async (id, runStart, limitMs = TRACKER_READ_MS) => {
       const edits = "userContentEdits(last: 20) { nodes { editedAt editor { login } } }";
       const query =
-        "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { " +
+        "query($owner: String!, $repo: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $repo) { issue(number: $number) { " +
         `author { login } authorAssociation lastEditedAt ${edits} ` +
         "timelineItems(itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT], last: 100) { nodes { ... on LabeledEvent { createdAt label { name } } ... on RenamedTitleEvent { createdAt actor { login } } } } " +
         `comments(last: 100) { nodes { author { login } createdAt lastEditedAt ${edits} } } } } }`;
@@ -524,11 +524,14 @@ const github = (project: Project): Tracker => {
         timelineItems?: { nodes?: ({ createdAt?: string; label?: { name?: string }; actor?: { login?: string } | null } | null)[] | null } | null;
         comments?: { nodes?: ({ author?: { login?: string } | null; createdAt?: string; lastEditedAt?: string; userContentEdits?: Edits | null } | null)[] | null } | null;
       };
-      const issue = (JSON.parse(out) as { data?: { repository?: { issue?: Issue | null } | null } }).data?.repository?.issue;
+      const data = (JSON.parse(out) as { data?: { viewer?: { login?: string } | null; repository?: { issue?: Issue | null } | null } }).data;
+      const issue = data?.repository?.issue;
       if (!issue) throw new OperatorError(`gh api graphql failed: no issue ${id} in the answer`);
       if (["OWNER", "MEMBER", "COLLABORATOR"].includes((issue.authorAssociation ?? "").toUpperCase())) return undefined;
       const author = (issue.author?.login ?? "").toLowerCase();
       if (!author) return undefined;
+      // The run's own account (a GitHub App's bot is NONE to GitHub, and its login lacks the `[bot]` the viewer has): its notes, such as `sandcastle requeue`'s, never hold.
+      if (author === (data?.viewer?.login ?? "").toLowerCase().replace(/\[bot\]$/, "")) return undefined;
       const queue = project.label.toLowerCase();
       const labelled = (issue.timelineItems?.nodes ?? []).flatMap((n) => (n?.createdAt && n.label?.name?.toLowerCase() === queue ? [Date.parse(n.createdAt)] : []));
       const since = labelled.length ? Math.max(...labelled) : runStart;

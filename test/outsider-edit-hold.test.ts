@@ -30,12 +30,13 @@ const fakeGh = (body: string) => {
 
 type Edit = { editedAt: string; editor: string };
 type Comment = { login: string; createdAt: string; lastEditedAt?: string; edits?: Edit[] };
-type Issue = { association?: string; author?: string; labelled?: string[]; lastEditedAt?: string; edits?: Edit[]; comments?: Comment[]; otherLabel?: string };
+type Issue = { viewer?: string; association?: string; author?: string; labelled?: string[]; lastEditedAt?: string; edits?: Edit[]; comments?: Comment[]; otherLabel?: string };
 
 /** The GraphQL answer for one issue; the label events carry the queue label, plus one for another label. */
 const answer = (i: Issue) =>
   JSON.stringify({
     data: {
+      viewer: { login: i.viewer ?? "maintainer" },
       repository: {
         issue: {
           author: { login: i.author ?? "outsider" },
@@ -182,4 +183,12 @@ test("every pipeline start asks, before a slot or an agent, and a landing's own 
 test("every turn measures the hold from the run's start, not its own", () => {
   // A later turn's own start would be after an edit the author made during an earlier turn, and let it through.
   assert.match(readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8"), /const runStart = Date\.now\(\);[\s\S]*await burndown\(project, \{[^\n]*psi, runStart \}\)/);
+});
+
+test("the run's own bot account is trusted: its comment after the label never holds", async () => {
+  const comments = [{ login: "kit-agent", createdAt: "2026-11-10T12:00:00Z" }];
+  assert.equal(await held({ viewer: "kit-agent[bot]", author: "kit-agent", labelled: ["2026-11-09T10:00:00Z"], comments }), undefined);
+  // Another bot's comment still holds.
+  const r = await held({ viewer: "kit-agent[bot]", author: "other-bot", labelled: ["2026-11-09T10:00:00Z"], comments: [{ login: "other-bot", createdAt: "2026-11-10T12:00:00Z" }] });
+  assert.ok(r?.kind === "held");
 });
