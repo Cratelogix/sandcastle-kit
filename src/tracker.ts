@@ -138,7 +138,7 @@ export interface Tracker {
   /**
    * GitHub only (a ticket file has no outside author): one line naming what the ticket's author wrote or edited after
    * the queue label was last put on it (`body edited <time>`, `comment by <login> <time>`), when the author is not an
-   * owner, member or collaborator; undefined when nothing counts. A ticket never labelled is measured from `runStart`
+   * owner, member or collaborator, nor the account the kit itself writes as; undefined when nothing counts. A ticket never labelled is measured from `runStart`
    * (ms), when the person named it. A read that fails or is given up at `limitMs` (`TRACKER_READ_MS`) throws.
    */
   editedSinceQueued?(id: string, runStart: number, limitMs?: number): Promise<string | undefined>;
@@ -511,47 +511,58 @@ const github = (project: Project): Tracker => {
     editedSinceQueued: async (id, runStart, limitMs = TRACKER_READ_MS) => {
       const edits = "userContentEdits(last: 20) { nodes { editedAt editor { login } } }";
       const query =
-        "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { " +
-        `author { login } authorAssociation lastEditedAt ${edits} ` +
+        "query($owner: String!, $repo: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $repo) { issue(number: $number) { " +
+        `author { login __typename } authorAssociation lastEditedAt ${edits} ` +
         "timelineItems(itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT], last: 100) { nodes { ... on LabeledEvent { createdAt label { name } } ... on RenamedTitleEvent { createdAt actor { login } } } } " +
         `comments(last: 100) { nodes { author { login } createdAt lastEditedAt ${edits} } } } } }`;
       const out = await ghAsync(["api", "graphql", "-f", `query=${query}`, "-F", "owner={owner}", "-F", "repo={repo}", "-F", `number=${id}`], limitMs);
       type Edits = { nodes?: ({ editedAt?: string; editor?: { login?: string } | null } | null)[] | null };
       type Issue = {
-        author?: { login?: string } | null;
+        author?: { login?: string; __typename?: string } | null;
         authorAssociation?: string;
         userContentEdits?: Edits | null;
         timelineItems?: { nodes?: ({ createdAt?: string; label?: { name?: string }; actor?: { login?: string } | null } | null)[] | null } | null;
         comments?: { nodes?: ({ author?: { login?: string } | null; createdAt?: string; lastEditedAt?: string; userContentEdits?: Edits | null } | null)[] | null } | null;
       };
-      const issue = (JSON.parse(out) as { data?: { repository?: { issue?: Issue | null } | null } }).data?.repository?.issue;
+      const data = (JSON.parse(out) as { data?: { viewer?: { login?: string } | null; repository?: { issue?: Issue | null } | null } }).data;
+      const issue = data?.repository?.issue;
       if (!issue) throw new OperatorError(`gh api graphql failed: no issue ${id} in the answer`);
       if (["OWNER", "MEMBER", "COLLABORATOR"].includes((issue.authorAssociation ?? "").toUpperCase())) return undefined;
       const author = (issue.author?.login ?? "").toLowerCase();
       if (!author) return undefined;
-      const queue = project.label.toLowerCase();
-      const labelled = (issue.timelineItems?.nodes ?? []).flatMap((n) => (n?.createdAt && n.label?.name?.toLowerCase() === queue ? [Date.parse(n.createdAt)] : []));
-      const since = labelled.length ? Math.max(...labelled) : runStart;
-      const after = (t?: string) => !!t && Date.parse(t) > since;
-      // The newest edit the author made after `since`; an edit by anyone else, or by an account GitHub no longer shows, does not count.
-      const editedByAuthor = (e?: Edits | null) =>
-        (e?.nodes ?? []).flatMap((n) => (n?.editedAt && after(n.editedAt) && (n.editor?.login ?? "").toLowerCase() === author ? [n.editedAt] : [])).sort().pop();
-      const at = (t: string) => t.replace(/:\d\d(\.\d+)?Z$/, "Z");
-      const body = editedByAuthor(issue.userContentEdits);
-      if (body) return `body edited ${at(body)}`;
-      // The title reaches every pass through `gh issue view`, so the author's rename after the label counts like a body edit.
-      // A rename event has an actor and no label; a labelled event has a label and no actor.
-      const renamed = (issue.timelineItems?.nodes ?? [])
-        .flatMap((n) => (n?.createdAt && !n.label && after(n.createdAt) && (n.actor?.login ?? "").toLowerCase() === author ? [n.createdAt] : []))
-        .sort()
-        .pop();
-      if (renamed) return `title renamed ${at(renamed)}`;
-      for (const c of [...(issue.comments?.nodes ?? [])].reverse()) {
-        if (!c || (c.author?.login ?? "").toLowerCase() !== author) continue;
-        const when = after(c.createdAt) ? c.createdAt : editedByAuthor(c.userContentEdits);
-        if (when) return `comment by ${c.author?.login} ${at(when)}`;
-      }
-      return undefined;
+      const found = (): string | undefined => {
+        const queue = project.label.toLowerCase();
+        const labelled = (issue.timelineItems?.nodes ?? []).flatMap((n) => (n?.createdAt && n.label?.name?.toLowerCase() === queue ? [Date.parse(n.createdAt)] : []));
+        const since = labelled.length ? Math.max(...labelled) : runStart;
+        const after = (t?: string) => !!t && Date.parse(t) > since;
+        // The newest edit the author made after `since`; an edit by anyone else, or by an account GitHub no longer shows, does not count.
+        const editedByAuthor = (e?: Edits | null) =>
+          (e?.nodes ?? []).flatMap((n) => (n?.editedAt && after(n.editedAt) && (n.editor?.login ?? "").toLowerCase() === author ? [n.editedAt] : [])).sort().pop();
+        const at = (t: string) => t.replace(/:\d\d(\.\d+)?Z$/, "Z");
+        const body = editedByAuthor(issue.userContentEdits);
+        if (body) return `body edited ${at(body)}`;
+        // The title reaches every pass through `gh issue view`, so the author's rename after the label counts like a body edit.
+        // A rename event has an actor and no label; a labelled event has a label and no actor.
+        const renamed = (issue.timelineItems?.nodes ?? [])
+          .flatMap((n) => (n?.createdAt && !n.label && after(n.createdAt) && (n.actor?.login ?? "").toLowerCase() === author ? [n.createdAt] : []))
+          .sort()
+          .pop();
+        if (renamed) return `title renamed ${at(renamed)}`;
+        for (const c of [...(issue.comments?.nodes ?? [])].reverse()) {
+          if (!c || (c.author?.login ?? "").toLowerCase() !== author) continue;
+          const when = after(c.createdAt) ? c.createdAt : editedByAuthor(c.userContentEdits);
+          if (when) return `comment by ${c.author?.login} ${at(when)}`;
+        }
+        return undefined;
+      };
+      const change = found();
+      // A ticket the kit's own account wrote (a follow-up it filed, or the agent App `gh` runs as) is no outsider's: that
+      // account's later comments are the kit's own, such as a `sandcastle requeue --note`. GraphQL names an App's bot
+      // `name` as an author and `name[bot]` as the viewer, and a person may hold the same `name`: the kinds must match too.
+      const viewer = (data?.viewer?.login ?? "").toLowerCase();
+      const bot = viewer.endsWith("[bot]");
+      const own = !!viewer && author === viewer.replace(/\[bot\]$/, "") && (issue.author?.__typename === "Bot") === bot;
+      return own ? undefined : change;
     },
     // GitHub's native "blocked by" edges. A ticket neither the list nor `get` has read is asked for.
     declaredBlockers: (id) => {

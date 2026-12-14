@@ -30,15 +30,16 @@ const fakeGh = (body: string) => {
 
 type Edit = { editedAt: string; editor: string };
 type Comment = { login: string; createdAt: string; lastEditedAt?: string; edits?: Edit[] };
-type Issue = { association?: string; author?: string; labelled?: string[]; lastEditedAt?: string; edits?: Edit[]; comments?: Comment[]; otherLabel?: string };
+type Issue = { viewer?: string; bot?: boolean; association?: string; author?: string; labelled?: string[]; lastEditedAt?: string; edits?: Edit[]; comments?: Comment[]; otherLabel?: string };
 
 /** The GraphQL answer for one issue; the label events carry the queue label, plus one for another label. */
 const answer = (i: Issue) =>
   JSON.stringify({
     data: {
+      viewer: { login: i.viewer ?? "maintainer" },
       repository: {
         issue: {
-          author: { login: i.author ?? "outsider" },
+          author: { login: i.author ?? "outsider", __typename: i.bot ? "Bot" : "User" },
           authorAssociation: i.association ?? "NONE",
           lastEditedAt: i.lastEditedAt ?? null,
           userContentEdits: { nodes: (i.edits ?? []).map((e) => ({ editedAt: e.editedAt, editor: { login: e.editor } })) },
@@ -182,4 +183,23 @@ test("every pipeline start asks, before a slot or an agent, and a landing's own 
 test("every turn measures the hold from the run's start, not its own", () => {
   // A later turn's own start would be after an edit the author made during an earlier turn, and let it through.
   assert.match(readFileSync(new URL("../src/cli.ts", import.meta.url), "utf8"), /const runStart = Date\.now\(\);[\s\S]*await burndown\(project, \{[^\n]*psi, runStart \}\)/);
+});
+
+const note = { labelled: ["2026-11-09T10:00:00Z"], comments: [{ login: "kit-agent", createdAt: "2026-11-10T12:00:00Z" }] };
+
+test("a ticket the kit's own App wrote is not held for that App's later comment (a requeue note)", async () => {
+  assert.equal(await held({ ...note, author: "kit-agent", bot: true, viewer: "kit-agent[bot]" }), undefined);
+});
+
+test("a ticket the kit's own person account wrote is not held for that account's later comment", async () => {
+  assert.equal(await held({ ...note, author: "kit-agent", viewer: "Kit-Agent" }), undefined);
+});
+
+test("a person whose login matches the kit's App name is still held, and so is an App when gh runs as that person", async () => {
+  assert.equal((await held({ ...note, author: "kit-agent", viewer: "kit-agent[bot]" }))?.kind, "held");
+  assert.equal((await held({ ...note, author: "kit-agent", bot: true, viewer: "kit-agent" }))?.kind, "held");
+});
+
+test("an outsider's comment still holds when the kit runs as someone else", async () => {
+  assert.equal((await held({ ...note, author: "kit-agent", bot: true, viewer: "other[bot]" }))?.kind, "held");
 });
