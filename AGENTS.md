@@ -22,7 +22,7 @@ This repository's own work is tracked in GitHub Issues (`gh`). See `docs/agents/
 
 ### Triage labels
 
-Matt Pocock's five default role names, unchanged (the kit reads this file too). See `docs/agents/triage-labels.md`.
+Matt Pocock's five default role names, unchanged, plus `ready-for-runner` (the kit reads this file too). See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
