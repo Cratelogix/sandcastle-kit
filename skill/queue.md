@@ -99,6 +99,9 @@ comments, and the gates can prove it.
    Find where two reasonable implementations would meet different readings of it: outcomes that
    differ materially and that the ticket's acceptance checks would not tell apart. For each, say
    what the two outcomes are and the check that would tell them apart.
+   Read the repo's glossary (`GLOSSARY.md` or `CONTEXT.md`) and decision records (`docs/adr/`) if
+   it has them: a domain term the ticket uses against its glossary entry, or a line an ADR
+   contradicts, is a contradiction; quote the entry or ADR line for each.
    Flag only: a missing decision, a contradiction, or a prerequisite you could not reach. Where
    something is in the code, find it - that is not a gap. Never choose the requirement yourself.
    Return the list, or "none".

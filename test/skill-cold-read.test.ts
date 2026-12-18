@@ -55,6 +55,8 @@ test("the reader flags only a missing decision, a contradiction or an unreachabl
   assert.ok(brief.includes("Flag only: a missing decision, a contradiction, or a prerequisite you could not reach"));
   assert.ok(brief.includes("that is not a gap"));
   assert.ok(brief.includes("Never choose the requirement yourself"));
+  assert.ok(brief.includes("a line an ADR contradicts, is a contradiction"), "the reader checks the ticket against the glossary and ADRs");
+  assert.ok(brief.includes("quote the entry or ADR line for each"));
   assert.ok(coldRead.includes("is the implementer's job, not a gap"));
 });
 
