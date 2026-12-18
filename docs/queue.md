@@ -10,7 +10,7 @@ Mark a ticket only when an agent with no chat context could finish it from the t
 comments, and your gates could prove it.
 The `/sandcastle queue` skill action walks every open ticket, gathers the facts, asks you the open
 decisions in batches, writes each decision on its ticket, has a fresh subagent read the finished
-ticket cold (where two readings of it would differ, you are asked), then labels it.
+ticket cold (where two readings of it would differ, or a line contradicts the glossary or an ADR, you are asked), then labels it.
 No tickets yet?
 `/sandcastle audit` reviews the repo with read-only agents and files what they find, ready to queue.
 

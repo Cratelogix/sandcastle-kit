@@ -76,7 +76,8 @@ comments, and the gates can prove it.
      as the implementer will. Without subagents, do the step yourself and say plainly that it is
      not an independent read: the context you hold is the context the implementer lacks.
    - **What it returns.** Only readings of the ticket that differ materially and that its
-     acceptance checks would not tell apart, each with the check that would. It flags a missing
+     acceptance checks would not tell apart, each with the check that would, and ticket lines the
+     glossary or an ADR contradicts, each with the entry quoted. It flags a missing
      decision, a contradiction, or a prerequisite the agent could not reach (a secret, a service,
      a file that is not in the repo). Ordinary code discovery - where a function lives, how a test
      is written - is the implementer's job, not a gap. It never picks the requirement itself.
@@ -95,10 +96,14 @@ comments, and the gates can prove it.
    Brief for the cold reader
    You are the agent that will implement this ticket alone, with no chat and no one to ask. Read-only:
    no edits, no commits, no tracker writes, and no `sandcastle run`, `preflight` or anything else
-   that spends model allowance. The ticket and its comments follow; you have been told nothing else.
+   that spends model allowance. The ticket and its comments follow; you have been given nothing else about it.
    Find where two reasonable implementations would meet different readings of it: outcomes that
    differ materially and that the ticket's acceptance checks would not tell apart. For each, say
    what the two outcomes are and the check that would tell them apart.
+   Read the repo's glossary (`GLOSSARY.md` or `CONTEXT.md`, or each `GLOSSARY.md` that
+   `GLOSSARY-MAP.md` points to) and decision records (`docs/adr/`) where they exist; never flag
+   their absence. A term the ticket uses that its glossary entry contradicts, or a ticket line an
+   ADR contradicts, is a contradiction: quote the entry or ADR line for each.
    Flag only: a missing decision, a contradiction, or a prerequisite you could not reach. Where
    something is in the code, find it - that is not a gap. Never choose the requirement yourself.
    Return the list, or "none".
