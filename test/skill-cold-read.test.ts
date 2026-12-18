@@ -45,7 +45,7 @@ test("the reader is a fresh subagent given only the final body and comments", ()
   assert.ok(coldRead.includes("fresh read-only subagent given only the final ticket body and comments"));
   assert.ok(coldRead.includes("not step 2's notes"));
   assert.ok(brief.includes("with no chat and no one to ask"));
-  assert.ok(brief.includes("you have been told nothing else"));
+  assert.ok(brief.includes("you have been given nothing else about it"));
   assert.ok(brief.includes("Read-only"));
 });
 
@@ -55,7 +55,11 @@ test("the reader flags only a missing decision, a contradiction or an unreachabl
   assert.ok(brief.includes("Flag only: a missing decision, a contradiction, or a prerequisite you could not reach"));
   assert.ok(brief.includes("that is not a gap"));
   assert.ok(brief.includes("Never choose the requirement yourself"));
-  assert.ok(brief.includes("a line an ADR contradicts, is a contradiction"), "the reader checks the ticket against the glossary and ADRs");
+  assert.ok(brief.includes("`GLOSSARY.md` or `CONTEXT.md`, or each `GLOSSARY.md` that `GLOSSARY-MAP.md` points to"), "the reader opens the glossary");
+  assert.ok(brief.includes("decision records (`docs/adr/`)"), "the reader opens the ADRs");
+  assert.ok(brief.includes("never flag their absence"));
+  assert.ok(brief.includes("A term the ticket uses that its glossary entry contradicts"));
+  assert.ok(brief.includes("a ticket line an ADR contradicts, is a contradiction"));
   assert.ok(brief.includes("quote the entry or ADR line for each"));
   assert.ok(coldRead.includes("is the implementer's job, not a gap"));
 });
