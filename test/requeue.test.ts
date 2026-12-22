@@ -169,7 +169,7 @@ test("--keep-green keeps the recorded green result, and refuses without one; a p
   assert.ok(readHeads(repo)["demo-04"]);
 
   record({ reviewed: green, green });
-  for (const bad of [["--keep-gren"], ["--keep-green", "--note", "x"]]) assert.equal(requeue(...bad).status, 1);
+  for (const bad of [["--keep-gren"], ["keep-green"], ["--keep-green", "--note", "x"]]) assert.equal(requeue(...bad).status, 1);
   assert.ok(readHeads(repo)["demo-04"]);
   const kept = requeue("--keep-green");
   assert.equal(kept.status, 0, kept.stderr);
@@ -178,7 +178,8 @@ test("--keep-green keeps the recorded green result, and refuses without one; a p
 
   const plain = requeue();
   assert.equal(plain.status, 0, plain.stderr);
-  assert.match(plain.stdout, new RegExp(`dropping its recorded green review and gates \\(head ${green.slice(0, 7)}\\).*--keep-green[\\s\\S]*nothing to change`));
+  assert.match(plain.stdout, new RegExp(`dropping its recorded green review and gates \\(head ${green.slice(0, 7)}\\)[\\s\\S]*nothing to change`));
+  assert.doesNotMatch(plain.stdout, /--keep-green/);
   assert.equal(readHeads(repo)["demo-04"], undefined);
   assert.match(requeue("--keep-green").stderr, /no result is recorded/);
 });

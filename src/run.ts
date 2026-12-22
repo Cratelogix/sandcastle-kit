@@ -1813,13 +1813,12 @@ export const noGreenReason = (root: string, base: string, id: string): string | 
 };
 
 /** What a plain requeue is about to drop, in words; undefined with no record. */
-export const headDropLine = (root: string, base: string, id: string): string | undefined => {
+export const headDropLine = (root: string, id: string): string | undefined => {
   const record = readHeads(root)[id];
   if (!record) return undefined;
   const head = record.green ?? record.reviewed;
   const what = record.green ? "green review and gates" : record.reviewed ? "review" : "result";
-  const keep = landOnlyHead(root, base, id) !== undefined ? " `--keep-green` keeps them and re-runs only the gates." : "";
-  return `dropping its recorded ${what}${head ? ` (head ${head.slice(0, 7)})` : ""}, so the next run re-implements it.${keep}`;
+  return `dropping its recorded ${what}${head ? ` (head ${head.slice(0, 7)})` : ""}, so the next run re-implements it.`;
 };
 
 /**

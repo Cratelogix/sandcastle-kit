@@ -784,7 +784,7 @@ try {
           if (why) throw new OperatorError(`${tracker.ref(id)}: --keep-green refused, ${why}. Nothing was changed.`);
           return;
         }
-        const drop = headDropLine(project.root, project.baseBranch, id);
+        const drop = headDropLine(project.root, id);
         if (drop) console.log(`${tracker.ref(id)}: ${drop}`);
       });
       console.log(message);

@@ -881,7 +881,9 @@ export const parseRequeueArgs = (args: string[]): { id: string; note?: string; k
     } else if (args[i] === "--keep-green") keepGreen = true;
     // A mistyped flag read past would drop the green result it was meant to keep.
     else if (args[i].startsWith("--")) throw new OperatorError(REQUEUE_USAGE);
-    else ticket ??= args[i].replace(/^#/, "");
+    else if (ticket === undefined) ticket = args[i].replace(/^#/, "");
+    // `requeue 5 keep-green` would otherwise drop the green result it asked to keep.
+    else throw new OperatorError(REQUEUE_USAGE);
   }
   if (!ticket) throw new OperatorError(REQUEUE_USAGE);
   if (keepGreen && note) throw new OperatorError("sandcastle requeue: --keep-green takes no --note: a new note gets the branch a full review, not only its gates.");
