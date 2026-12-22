@@ -3,7 +3,7 @@
 //   pnpm test:file test/status-brief.test.ts
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -38,6 +38,15 @@ test("an ended run counts its own tickets, not an earlier run's rows", () => {
   assert.deepEqual(lines, ["run: finished", "landed 1: #2", "red 0", "in flight 0", "waiting 1: #5"]);
 });
 
+test("an ended run counts its own queued, blocked and skipped tickets, and says why it stopped", () => {
+  const table = { rows: [...rows("queued", "queued", 1, 1), ...rows("blocked", "blocked", 2, 1), ...rows("idle", "skipped", 3, 1)], later: { ids: [], blocked: 0 } };
+  const lines = briefLines({ state: "finished", ids: ["1", "2", "3"], stopped: "main moved\nwhile sandboxes ran", exitCode: 1 }, table);
+  assert.equal(lines[0], "run: finished - STOPPED: main moved while sandboxes ran - exit 1");
+  assert.equal(lines[4], "waiting 3: #1, #2, #3");
+  assert.equal(briefLines({ state: "finished", ids: [], exitCode: 130, stoppedBy: "sandcastle stop" }, table)[0], "run: finished - stopped by sandcastle stop");
+  assert.equal(briefLines({ state: "finished", ids: [], exitCode: 0 }, table)[0], "run: finished");
+});
+
 test("status 10 --brief prints five lines and exits, with no live view", () => {
   for (const kind of ["live", "ended"] as const) {
     const fixture = buildFixture(kind, mkdtempSync(join(TMP, `${kind}-`)));
@@ -49,5 +58,17 @@ test("status 10 --brief prints five lines and exits, with no live view", () => {
     } finally {
       fixture.stop();
     }
+  }
+});
+
+test("status --brief says why an ended run stopped", () => {
+  const fixture = buildFixture("ended", mkdtempSync(join(TMP, "why-")));
+  try {
+    const file = join(fixture.root, ".sandcastle/logs/run.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), stopped: "main moved", stoppedBy: "Ctrl-C" }));
+    const r = spawnStatus(["--brief"], { encoding: "utf8", env: viewEnv(fixture), stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 });
+    assert.match(String(r.stdout), /^run: .* - STOPPED: main moved - stopped by Ctrl-C\n/);
+  } finally {
+    fixture.stop();
   }
 });

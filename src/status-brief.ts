@@ -10,13 +10,17 @@ const NAMED = 8;
 const REASONS = 3;
 const REASON_MAX = 60;
 
-const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+// Newlines collapse first: a reason of several lines would break the five-line limit.
+const cut = (s: string, max: number) => {
+  const flat = s.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
 
 const line = (label: string, items: string[], named = NAMED, join = ", ") =>
   `${label} ${items.length}${items.length ? `: ${items.slice(0, named).join(join)}` : ""}${items.length > named ? ` (+${items.length - named} more)` : ""}`;
 
 export const briefLines = (
-  run: { state: RunState; ids: string[]; stopped?: unknown; queueError?: string },
+  run: { state: RunState; ids: string[]; stopped?: unknown; exitCode?: unknown; stoppedBy?: unknown; queueError?: string },
   table: Pick<Table, "rows" | "later">,
 ): string[] => {
   const live = run.state === "running" || run.state === "paused";
@@ -30,14 +34,21 @@ export const briefLines = (
   // A green ticket is the landing worker's while the run is live, and waits for a person or a run after it.
   const flight = of(...(live ? (["working", "ready"] as const) : (["working"] as const))).map((r) => `${r.shown} ${r.state}`);
   const waiting = [
-    ...of(...(live ? (["queued", "blocked", "later"] as const) : (["ready"] as const))).map(shown),
-    // Queued and blocked tickets outside the run.
-    ...table.rows.filter((r) => (r.group === "queued" || r.group === "blocked") && (r.apart || (!live && ids.size > 0 && !ids.has(r.id)))).map(shown),
-    ...table.later.ids,
+    ...new Set([
+      // An ended run's green tickets wait too, as do its own never started or skipped.
+      ...own.filter((r) => ["queued", "blocked", ...(live ? [] : ["ready"])].includes(r.group) || r.state === "skipped").map(shown),
+      // Queued and blocked tickets outside the run.
+      ...table.rows.filter((r) => (r.group === "queued" || r.group === "blocked") && (r.apart || (!live && ids.size > 0 && !ids.has(r.id)))).map(shown),
+      ...table.later.ids,
+    ]),
   ];
   const state = run.state === "none" ? "none recorded" : run.state === "ended" ? "ended before its finish" : run.state;
+  const why = typeof run.stopped === "string" && run.stopped ? ` - STOPPED${live ? " landing" : ""}: ${cut(run.stopped, 120)}` : "";
+  // How an unclean run ended: who stopped it, else its exit code.
+  const by = typeof run.stoppedBy === "string" && run.stoppedBy ? ` - stopped by ${cut(run.stoppedBy, 60)}` : "";
+  const exit = !by && typeof run.exitCode === "number" && run.exitCode !== 0 ? ` - exit ${run.exitCode}` : "";
   return [
-    `run: ${state}${typeof run.stopped === "string" && run.stopped ? ` - STOPPED landing: ${cut(run.stopped, 120)}` : ""}`,
+    `run: ${state}${why}${live ? "" : by || exit}`,
     line("landed", landed),
     line("red", red, REASONS, "; "),
     line("in flight", flight),

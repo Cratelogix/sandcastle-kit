@@ -361,7 +361,7 @@ const main = async (): Promise<number | undefined> => {
   if (argv.includes("--brief")) {
     const snapshot = await readSnapshot(dir, { env, terminal: false, version });
     const table = ticketRows(snapshot);
-    const run = { state: runFacts(snapshot, table.counts).state, ids: Object.keys(snapshot.tickets), stopped: snapshot.live ? snapshot.record.stopped : undefined, queueError: snapshot.queue.error };
+    const run = { state: runFacts(snapshot, table.counts).state, ids: Object.keys(snapshot.tickets), stopped: snapshot.record.stopped, exitCode: snapshot.record.exitCode, stoppedBy: snapshot.record.stoppedBy, queueError: snapshot.queue.error };
     process.stdout.write(briefLines(run, table).join("\n") + "\n");
     return 0;
   }
