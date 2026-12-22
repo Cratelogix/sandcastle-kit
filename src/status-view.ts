@@ -4,6 +4,7 @@
 //
 //   status-view.ts [interval] [all|collapse]
 //   status-view.ts --json [--frame] [--no-queue]
+//   status-view.ts --brief
 //
 // `0`, or any interval with no terminal on stdout (and no STATUS_FRAMES), is one frame and out: every source read
 // once, each within its deadline; exit 0, or 1 when the project has no `.sandcastle`, (the exit code `sandcastle status` hands on). Any other
@@ -20,6 +21,9 @@
 // `--no-queue` (with `--json`) leaves the queue unread: no `sandcastle queue` process, its source `unavailable` with no
 // error, the rows only the queue makes or decides left out, and `queueRead: false` in the table.
 //
+// `--brief`, anywhere in the arguments (without `--json`), is one reading printed as at most five plain lines
+// (`briefLines`, src/status-brief.ts), and never the live view.
+//
 // The live view never waits on a source to draw. The collectors (src/status-snapshot.ts) refresh the sources in the
 // background, on the interval, and a reading that changes is painted at once; a paint draws the snapshot as it
 // stands, every second on the second (the clock and the times count up) and once the pane has been still for a
@@ -32,6 +36,7 @@ import { spawnSync } from "node:child_process";
 import { closeSync, constants, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isatty } from "node:tty";
+import { briefLines } from "./status-brief.ts";
 import { fit, visibleWidth } from "./status-grid.ts";
 import { frameFacts } from "./status-frame.ts";
 import { palette, renderFrame } from "./status-render.ts";
@@ -351,6 +356,13 @@ const main = async (): Promise<number | undefined> => {
     // or wrapped. Other views (an app mod, #866) read that type, so a change to `Row` is a change to this output.
     const table = ticketRows(snapshot);
     process.stdout.write(JSON.stringify(argv.includes("--frame") ? { table, frame: frameFacts(snapshot, table, snapshot.now), run: runFacts(snapshot, table.counts) } : table) + "\n");
+    return 0;
+  }
+  if (argv.includes("--brief")) {
+    const snapshot = await readSnapshot(dir, { env, terminal: false, version });
+    const table = ticketRows(snapshot);
+    const run = { state: runFacts(snapshot, table.counts).state, ids: Object.keys(snapshot.tickets), stopped: snapshot.live ? snapshot.record.stopped : undefined, queueError: snapshot.queue.error };
+    process.stdout.write(briefLines(run, table).join("\n") + "\n");
     return 0;
   }
   const [interval = "10", show] = argv;

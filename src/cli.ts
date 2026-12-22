@@ -65,6 +65,8 @@
 //                    those with no line apart; read-only, no model calls
 //   status [s] [all] the live status view (refresh every s seconds, 0 = once);
 //                    it fits its pane unless given "all"
+//                    `--brief`: at most five lines (running or ended, landed, red with reason, in flight,
+//                    waiting), long lists cut with a count; prints once, never the live view
 //                    `--json`: the ticket rows of one reading as JSON (`ticketRows`, `src/status-rows.ts`), for other views
 //                    `--json --frame`: `{ table, frame, run }`, the same rows and beside them the logo, title,
 //                    lanes and legend as text and palette tones (`frameFacts`, `src/status-frame.ts`), and

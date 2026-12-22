@@ -138,6 +138,9 @@ This continues SKILL.md: run its "Before every action" first.
    watched by the guard. A commit, pull or merge on the base branch is another matter: use another
    worktree for that until the run ends.
 
+   On a wake-up or a repeated check of a live run, print `sandcastle status --brief` and nothing
+   longer: the session has to stay small for as long as the run lasts.
+
    For a user who wants the run in their own terminal, give them the attached command to run
    there (`sandcastle run`, plus `sandcastle status` in a second terminal); started from a
    person's terminal alone in a Herdr tab it adopts that tab.
