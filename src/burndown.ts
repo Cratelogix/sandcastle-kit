@@ -41,7 +41,7 @@ import { openSandboxView, type SandboxView, sandboxPanes } from "./herdr.ts";
 import { terminalHost } from "./terminal-host.ts";
 import { coreStatusLine } from "./herdr-core.ts";
 import { registerRun } from "./live-runs.ts";
-import { agentBaseline, onNoPsi, cpuFields, cpuOf, peakOf, pressureFields, pressureOf, readMachineCpu, readMachineIo, recordPeak, sampling } from "./peaks.ts";
+import { agentBaseline, onNoPsi, cpuFields, cpuHigh, cpuOf, peakOf, pressureFields, pressureOf, readMachineCpu, readMachineIo, recordPeak, sampling } from "./peaks.ts";
 import { isTicketState, type PlanUsage, type RunRecord, type TicketRecord, type TicketState } from "../mod/hooks/run-record.ts";
 import { createSharedMeter, estimateBeside, estimateSlots, joinPool, leaseSlot, limit, limitWithSource, myShare, otherRuns, recordOfRun, setDemand, setLandingNear, sharedBelowAsk, type SlotClaim, type SlotLease, splitAtStart, startLines, uncountRoom, uncountSlot, usage, type WaitReason } from "./pool.ts";
 import {
@@ -3008,7 +3008,7 @@ export const createPipeline = (ctx: PipelineContext) => {
         // The note says the gate ran three times: only true when the third run went red on that same gate.
         else if (gated.failure.name === second.name) threeRuns = { red: gated.failure, note: threeRunsNote(gated.failure.name, [...earlier, gated.failure]) };
       }
-      // A red that only the machine's load made (every failure a test timeout, high machine-wide CPU pressure over the
+      // A red that only the machine's load made (every failure a test timeout, high machine-wide CPU or IO pressure over the
       // pass) has nothing for a repair pass to fix: the gate runs once more instead. Once per attempt, never inside the
       // repair loop, where a red is the repair's. With no high reading (or no reading) the flow above stands.
       let loadRed = false;
@@ -3017,7 +3017,7 @@ export const createPipeline = (ctx: PipelineContext) => {
       if (gated.failure && !forced && attempts > 0 && loadMade(gated)) {
         const loaded = gated;
         for (const f of loaded.failures) for (const t of wholeTests(f)) loadTests.add(t);
-        console.log(`${ref(issue.id)}: ${gated.failure.name} red on test timeouts under machine load (CPU pressure ${gated.cpuMachineMean}%${gated.cpuEstimate ? ", an estimate from the load average" : ""}) - no repair pass, gating once more`);
+        console.log(`${ref(issue.id)}: ${gated.failure.name} red on test timeouts under machine load (${cpuHigh(gated) ? `CPU pressure ${gated.cpuMachineMean}%${gated.cpuEstimate ? ", an estimate from the load average" : ""}` : `IO pressure ${gated.ioMachineMean}%`}) - no repair pass, gating once more`);
         at?.gates?.();
         // From the red gate on, as the flake re-run above does: the gates before it passed on this tree and may be a
         // build or an e2e run that takes minutes. Without `regate`, or with the red gate not among the results, a full run.

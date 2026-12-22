@@ -226,6 +226,16 @@ test("a timeouts-only red at high machine CPU pressure gets no repair pass and o
   assert.ok(o.said.some((l) => LOAD_LINE.test(l)), o.said.join("\n"));
 });
 
+test("the same red at high machine IO pressure, with the CPU quiet, gets no repair pass, and the line names IO", async () => {
+  const h = harness({ regate: false });
+  h.agents.impl = implementing("a.txt");
+  h.gates.push(loaded(TIMEOUT_A, 4, { ioMachineMean: 68 }), GREEN_TEST);
+  const o = await h.attempt();
+  assert.deepEqual(h.events, ["impl", "review", "gate", "gate"]);
+  assert.equal(o.repairs, 0);
+  assert.ok(o.said.includes("#7: test red on test timeouts under machine load (IO pressure 68%) - no repair pass, gating once more"), o.said.join("\n"));
+});
+
 test("the same red after the pipeline's own re-run goes to the load re-gate, not the repair", async () => {
   const h = harness();
   h.agents.impl = implementing("a.txt");

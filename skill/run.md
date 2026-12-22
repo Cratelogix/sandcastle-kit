@@ -263,6 +263,7 @@ This continues SKILL.md: run its "Before every action" first.
       estimate from the load average, which the line says) says other work on the machine slowed the gates:
       relay it with the pass it names and its fix (`sandcastle gates` when the machine is quiet, or a lower
       `maxSandboxes`). A red gate in such a run may be the load, not the change.
+      An `IO pressure: high` line says the same of the machine's disk: relay it the same way.
       A `Load pause: gate passes waited ...` line says the run held its gate passes for the machine's CPU
       or IO pressure (`LOAD_PAUSE`, 60% by default): relay the time. If it ends `gave up after 30 min`, later gate
       passes ran under load, and a red gate in that run may be the load, not the change.

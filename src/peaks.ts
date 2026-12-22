@@ -92,9 +92,10 @@ export type PeakLine = {
 /**
  * CPU pressure figures (`avg10`, percent). `cpuSome`: the sandbox cgroup's, recorded and never judged. `cpuMachine`: the
  * machine-wide figure, the judged one; `cpuEstimate` when that is the macOS load-average estimate, not PSI. Each is the
- * highest read and `...Mean` the mean of the reads, over one gate pass. Absent where no reading was taken; 0 is left off.
+ * highest read and `...Mean` the mean of the reads, over one gate pass. `ioMachineMean`: the mean of the machine-wide IO
+ * pressure over the pass, judged beside the CPU's (`ioHigh`). Absent where no reading was taken; 0 is left off.
  */
-export type CpuFigures = { cpuSome?: number; cpuSomeMean?: number; cpuMachine?: number; cpuMachineMean?: number; cpuEstimate?: true };
+export type CpuFigures = { cpuSome?: number; cpuSomeMean?: number; cpuMachine?: number; cpuMachineMean?: number; cpuEstimate?: true; ioMachineMean?: number };
 
 /** A machine-wide CPU reading: PSI `some` `avg10` and `avg60` (percent), or the macOS estimate (`estimate`). */
 export type MachineCpu = { avg10: number; avg60: number; estimate?: true };
@@ -296,10 +297,10 @@ const notePressure = (sandbox: Exec, p: Pressure | undefined, pass?: Pressure) =
   highestPressure.set(sandbox, sandboxes);
 };
 
-type CpuSums = { some: { n: number; sum: number }; machine: { n: number; sum: number } };
+type CpuSums = { some: { n: number; sum: number }; machine: { n: number; sum: number }; io: { n: number; sum: number } };
 
 /** Raises the sandbox's highest CPU figures, and a pass's own (with the running mean) when given, by one round of readings. */
-const noteCpu = (sandbox: Exec, some: number | undefined, machine: MachineCpu | undefined, pass: CpuFigures | undefined, sums: CpuSums) => {
+const noteCpu = (sandbox: Exec, some: number | undefined, machine: MachineCpu | undefined, io: MachineCpu | undefined, pass: CpuFigures | undefined, sums: CpuSums) => {
   const sandboxes = highestCpu.get(sandbox) ?? {};
   for (const into of [sandboxes, ...(pass ? [pass] : [])]) {
     if (some !== undefined) into.cpuSome = Math.max(into.cpuSome ?? 0, round1(some));
@@ -319,6 +320,11 @@ const noteCpu = (sandbox: Exec, some: number | undefined, machine: MachineCpu | 
     sums.machine.n++;
     sums.machine.sum += machine.avg10;
     pass.cpuMachineMean = round1(sums.machine.sum / sums.machine.n);
+  }
+  if (io) {
+    sums.io.n++;
+    sums.io.sum += io.avg10;
+    pass.ioMachineMean = round1(sums.io.sum / sums.io.n);
   }
 };
 
@@ -358,14 +364,14 @@ export const onNoPsi = (say: (() => void) | undefined, run: { told: boolean } = 
  * while it runs. The first read is what gives a pass shorter than 10 s a reading taken during it: it is issued
  * with the pass, and waited for when the pass ends first. The timer is unref'd and cleared when `fn` settles, and
  * a periodic reading that answers after that is dropped: an agent at rest after a gate is not the gate's figure.
- * The sandbox's memory pressure and CPU pressure and the machine's CPU pressure (`readMachine`) are read with it; `pass`,
+ * The sandbox's memory pressure and CPU pressure and the machine's CPU and IO pressure (`readMachine`, `readIo`) are read with it; `pass`,
  * when given, collects the highest of this pass alone and, for each CPU figure, the mean of its readings (a failed read is
  * not counted).
  */
-export const sampling = async <T>(sandbox: Exec, phase: Phase, fn: () => Promise<T>, pass?: PassReadings, readMachine: () => MachineCpu | undefined | Promise<MachineCpu | undefined> = readMachineCpu, everyMs = SAMPLE_EVERY_MS): Promise<T> => {
+export const sampling = async <T>(sandbox: Exec, phase: Phase, fn: () => Promise<T>, pass?: PassReadings, readMachine: () => MachineCpu | undefined | Promise<MachineCpu | undefined> = readMachineCpu, everyMs = SAMPLE_EVERY_MS, readIo: () => MachineCpu | undefined = readMachineIo): Promise<T> => {
   let ended = false;
   let reading = false;
-  const sums = { some: { n: 0, sum: 0 }, machine: { n: 0, sum: 0 } };
+  const sums = { some: { n: 0, sum: 0 }, machine: { n: 0, sum: 0 }, io: { n: 0, sum: 0 } };
   const read = (late: boolean) => {
     // One read at a time: a sandbox slow to answer must not pile up `cat`s.
     if (reading) return undefined;
@@ -388,7 +394,7 @@ export const sampling = async <T>(sandbox: Exec, phase: Phase, fn: () => Promise
       if (!ended || late) {
         noteAnon(sandbox, phase, mib);
         notePressure(sandbox, pressure, pass);
-        noteCpu(sandbox, cpuSome, cpuMachine, pass, sums);
+        noteCpu(sandbox, cpuSome, cpuMachine, readIo(), pass, sums);
       }
     });
   };
@@ -432,11 +438,11 @@ export const pressureFields = (p: Pressure | undefined): { pressureSome?: number
   ...(p?.full ? { pressureFull: p.full } : {}),
 });
 
-/** The CPU figures a step's result carries (a gate pass); only a figure above 0, and `cpuEstimate` only beside a machine figure. */
+/** The CPU and machine IO figures a step's result carries (a gate pass); only a figure above 0, and `cpuEstimate` only beside a machine figure. */
 export const cpuOf = (result: unknown): CpuFigures | undefined => {
   const r = result as Record<string, unknown> | undefined;
   const figure = (k: string) => (typeof r?.[k] === "number" && (r[k] as number) > 0 ? { [k]: r[k] as number } : {});
-  const figures: CpuFigures = { ...figure("cpuSome"), ...figure("cpuSomeMean"), ...figure("cpuMachine"), ...figure("cpuMachineMean") };
+  const figures: CpuFigures = { ...figure("cpuSome"), ...figure("cpuSomeMean"), ...figure("cpuMachine"), ...figure("cpuMachineMean"), ...figure("ioMachineMean") };
   if ((figures.cpuMachine || figures.cpuMachineMean) && r?.cpuEstimate === true) figures.cpuEstimate = true;
   return Object.keys(figures).length ? figures : undefined;
 };
@@ -449,6 +455,9 @@ export const cpuHigh = (result: unknown): boolean => {
   const mean = (result as { cpuMachineMean?: unknown } | undefined)?.cpuMachineMean;
   return typeof mean === "number" && mean >= CPU_PRESSURE_HIGH;
 };
+
+/** `cpuHigh` for the machine-wide IO pressure, at the same figure. */
+export const ioHigh = (result: unknown): boolean => cpuHigh({ cpuMachineMean: (result as { ioMachineMean?: unknown } | undefined)?.ioMachineMean });
 
 /**
  * The sandbox's own limit in MiB (rounded up) when that limit killed a process, else undefined: `oom` and `oom_kill` both
