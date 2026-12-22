@@ -98,7 +98,7 @@ export type Facts = {
   sandboxWaitMs?: number;
   /** Milliseconds the run spent paused (the run record's `pausedMs`). */
   pausedMs?: number;
-  /** The run record's `loadPause`: the time gate passes were held for the machine's CPU pressure (`LOAD_PAUSE`) in all the run's turns so far, and that the run gave up holding. */
+  /** The run record's `loadPause`: the time gate passes were held for the machine's CPU or IO pressure (`LOAD_PAUSE`) in all the run's turns so far, and that the run gave up holding. */
   loadPause?: { heldMs: number; gaveUp?: true };
   /** What this run's timings lines say of its re-runs and its slot waits (`timeLostFromTimings`). */
   timeLost?: TimeLost;
@@ -1556,7 +1556,7 @@ export const render = (f: Facts, plain = false): string => {
   }
   if (f.loadPause && f.loadPause.heldMs > 0) {
     const at = typeof f.settings?.loadPause === "number" ? `at or over ${f.settings.loadPause}%, ` : "";
-    out.push(`Load pause: gate passes waited ${span(f.loadPause.heldMs)} in all for the machine's CPU pressure (${at}some avg60)${f.loadPause.gaveUp ? " - gave up after 30 min, so later gate passes ran under load" : ""}`);
+    out.push(`Load pause: gate passes waited ${span(f.loadPause.heldMs)} in all for the machine's CPU or IO pressure (${at}some avg60)${f.loadPause.gaveUp ? " - gave up after 30 min, so later gate passes ran under load" : ""}`);
   }
   if (!preflightFailed) out.push(...estimateLines(f, end));
   out.push(...flakyLines(f));

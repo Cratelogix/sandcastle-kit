@@ -11,6 +11,11 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ### Added
 
+- **The load pause also watches the disk.** A run holds its gate passes while the machine's IO
+  pressure (`/proc/pressure/io`, `some avg60`) is at or over `loadPause` (60%), as it does for CPU
+  pressure, and the wait's line names which one it was. A disk at its limit slowed gates into their
+  timeouts while the CPU pressure stayed near 0. `LOAD_PAUSE` and `loadPause` set or turn off both;
+  macOS has no IO figure, so nothing changes there.
 - **`queue --lint` and `requeue` report a ticket the run would hold at its start for a missing Test seams line.** `queue --lint` lists it under `problems:` and `requeue` warns, both with the run's own reason (`testSeamsHold`), when `requireTestSeams` is on. Fixes Cratelogix/agents#236.
 - **`afterPr`: a command started detached after each pull request `land: "pr"` opens.** Refs Cratelogix/music-catalog-manager#208.
 

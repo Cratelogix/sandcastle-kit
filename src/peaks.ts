@@ -52,6 +52,7 @@ const MEMORY_MAX = "/sys/fs/cgroup/memory.max";
 const MEMORY_PRESSURE = "/sys/fs/cgroup/memory.pressure";
 const CPU_PRESSURE = "/sys/fs/cgroup/cpu.pressure";
 const MACHINE_CPU_PRESSURE = "/proc/pressure/cpu";
+const MACHINE_IO_PRESSURE = "/proc/pressure/io";
 // The read is one `cat`; a sandbox that does not answer in this time is read as having no figure,
 // so a closing sandbox's last read cannot hold up the run.
 const READ_LIMIT_MS = 10_000;
@@ -97,6 +98,8 @@ export type CpuFigures = { cpuSome?: number; cpuSomeMean?: number; cpuMachine?: 
 
 /** A machine-wide CPU reading: PSI `some` `avg10` and `avg60` (percent), or the macOS estimate (`estimate`). */
 export type MachineCpu = { avg10: number; avg60: number; estimate?: true };
+/** What `LOAD_PAUSE` judges: a machine-wide reading, of CPU unless `io`. */
+export type MachineLoad = MachineCpu & { io?: true };
 
 /** What a gate pass collects: its memory pressure and CPU figures. */
 export type PassReadings = Pressure & CpuFigures;
@@ -209,7 +212,7 @@ export const readCpuPressure = async (sandbox: Exec): Promise<number | undefined
   }
 };
 
-/** What `readMachineCpu` reads the machine through; a test injects a made-up one. */
+/** What `readMachineCpu` and `readMachineIo` read the machine through; a test injects a made-up one. */
 export type CpuHost = {
   platform: string;
   readFile: (path: string) => string;
@@ -220,6 +223,11 @@ export type CpuHost = {
 const realHost: CpuHost = { platform: process.platform, readFile: (path) => readFileSync(path, "utf8"), loadavg: osLoadavg, cpus: () => osCpus().length };
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
+
+const machinePsi = (h: CpuHost, path: string) => {
+  const p = parsePressure(h.readFile(path));
+  return p ? { avg10: round1(p.avg10), avg60: round1(p.avg60) } : undefined;
+};
 
 /**
  * The machine-wide CPU pressure now, read by the host process: Linux and WSL2 from `/proc/pressure/cpu`'s `some` line; macOS
@@ -232,10 +240,7 @@ export const readMachineCpu = (host?: Partial<CpuHost>): MachineCpu | undefined 
   if (!host && process.env.SANDCASTLE_TEST_MACHINE_CPU === "none") return undefined;
   const h = { ...realHost, ...host };
   try {
-    if (h.platform === "linux") {
-      const p = parsePressure(h.readFile(MACHINE_CPU_PRESSURE));
-      return p ? { avg10: round1(p.avg10), avg60: round1(p.avg60) } : undefined;
-    }
+    if (h.platform === "linux") return machinePsi(h, MACHINE_CPU_PRESSURE);
     if (h.platform === "darwin") {
       const load1 = h.loadavg()[0];
       const cores = h.cpus();
@@ -247,6 +252,24 @@ export const readMachineCpu = (host?: Partial<CpuHost>): MachineCpu | undefined 
     /* an unreadable file is no reading */
   }
   return undefined;
+};
+
+/** The machine-wide IO pressure now, as `readMachineCpu` reads CPU's, its test switch included: Linux and WSL2 only, as macOS has no figure to estimate it from. */
+export const readMachineIo = (host?: Partial<CpuHost>): MachineCpu | undefined => {
+  if (!host && process.env.SANDCASTLE_TEST_MACHINE_CPU === "none") return undefined;
+  const h = { ...realHost, ...host };
+  try {
+    return h.platform === "linux" ? machinePsi(h, MACHINE_IO_PRESSURE) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The higher of the machine's CPU and IO pressure (by `avg60`), marked `io` when it is IO's; one that gives no reading leaves the other. */
+export const readMachineLoad = (host?: Partial<CpuHost>): MachineLoad | undefined => {
+  const cpu = readMachineCpu(host);
+  const io = readMachineIo(host);
+  return io && (!cpu || io.avg60 > cpu.avg60) ? { ...io, io: true } : cpu;
 };
 
 // The largest reading of each sandbox so far. `memory.peak` only rises unless something resets it,

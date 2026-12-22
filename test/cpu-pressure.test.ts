@@ -17,7 +17,7 @@ import { cleanup } from "./pool-sim.ts";
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.HOME = process.env.XDG_CONFIG_HOME;
-const { CPU_PRESSURE_HIGH, cpuFields, cpuHigh, cpuOf, parsePressure, readCpuPressure, readMachineCpu, readPeaks, recordPeak } = await import("../src/peaks.ts");
+const { CPU_PRESSURE_HIGH, cpuFields, cpuHigh, cpuOf, parsePressure, readCpuPressure, readMachineCpu, readMachineIo, readMachineLoad, readPeaks, recordPeak } = await import("../src/peaks.ts");
 const { runGates, timingLines, stepTimes } = await import("../src/gates.ts");
 const { cpuFromTimings, render } = await import("../src/report.ts");
 type Facts = import("../src/report.ts").Facts;
@@ -103,9 +103,31 @@ test("readMachineCpu estimates macOS's pressure from the load average, marked as
   assert.equal(readMachineCpu({ platform: "win32", readFile: () => psi(50) }), undefined);
 });
 
+test("readMachineLoad gives the higher of CPU and IO, marked when it is IO, and a missing or malformed file leaves the other", () => {
+  const files = (cpu: string | undefined, io: string | undefined, platform = "linux") => ({
+    platform,
+    readFile: (path: string) => {
+      const text = path === "/proc/pressure/io" ? io : path === "/proc/pressure/cpu" ? cpu : undefined;
+      if (text === undefined) throw new Error("ENOENT");
+      return text;
+    },
+    loadavg: () => [0, 0, 0],
+    cpus: () => 4,
+  });
+  assert.deepEqual(readMachineLoad(files(psi(5, 4), psi(80, 68.04))), { avg10: 80, avg60: 68, io: true });
+  assert.deepEqual(readMachineLoad(files(psi(80, 70), psi(5, 68))), { avg10: 80, avg60: 70 });
+  for (const bad of [undefined, "garbage"]) {
+    assert.deepEqual(readMachineLoad(files(psi(80, 70), bad)), { avg10: 80, avg60: 70 });
+    assert.deepEqual(readMachineLoad(files(bad, psi(80, 70))), { avg10: 80, avg60: 70, io: true });
+    assert.equal(readMachineLoad(files(bad, bad)), undefined);
+  }
+  assert.deepEqual(readMachineLoad(files(undefined, psi(80, 70), "darwin")), { avg10: 0, avg60: 0, estimate: true }, "no IO figure on macOS");
+});
+
 test("with no injected host the machine reading is switched off in a test process, and an injected host is still read", () => {
   assert.equal(process.env.SANDCASTLE_TEST_MACHINE_CPU, "none");
   assert.equal(readMachineCpu(), undefined);
+  assert.equal(readMachineIo(), undefined);
   assert.deepEqual(readMachineCpu({ platform: "linux", readFile: () => psi(9) }), { avg10: 9, avg60: 8 });
 });
 

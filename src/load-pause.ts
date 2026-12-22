@@ -1,15 +1,21 @@
-// LOAD_PAUSE: a run holds each gate pass while the machine's CPU pressure is high.
+// LOAD_PAUSE: a run holds each gate pass while the machine's CPU or IO pressure is high.
 //
 // A gate pass starts whatever else the machine is doing, and test gates on a host held at a high load run
 // several times slower than on a quiet one and go red on their timeouts. So a gate pass waits, before it takes
-// its gates slot, until the machine's CPU pressure (`readMachineCpu`, PSI `some` `avg60`) has stayed under the
-// threshold for a while. Only gate passes wait: agent passes go on, and this is not the `PauseSource` pause
-// `USAGE_PAUSE` takes, which parks tickets and closes their sandboxes. A run holds for 30 minutes in all, then
-// every hold releases and the run holds nothing again - a machine that never quietens must not stop the drain.
-import type { MachineCpu } from "./peaks.ts";
+// its gates slot, until the machine's CPU and IO pressure (`readMachineLoad`, PSI `some` `avg60`) have both stayed
+// under the threshold for a while. A saturated disk stretches gates as a busy CPU does, with the CPU pressure near 0.
+// Only gate passes wait: agent passes go on, and this is not the `PauseSource` pause `USAGE_PAUSE` takes, which parks
+// tickets and closes their sandboxes. A run holds for 30 minutes in all, then every hold releases and the run holds
+// nothing again - a machine that never quietens must not stop the drain.
+import type { MachineCpu, MachineLoad } from "./peaks.ts";
 import { OperatorError } from "./errors.ts";
 
-/** The threshold, in percent, a run holds gate passes at when neither `LOAD_PAUSE` nor the project's `loadPause` says. */
+/**
+ * The threshold, in percent, a run holds gate passes at when neither `LOAD_PAUSE` nor the project's `loadPause` says.
+ * One figure for CPU and IO. For IO, measured on a 12-core machine whose builds share a SATA SSD: gates that passed ran
+ * at an `avg60` mostly under 45%, 60% was reached in under 2% of 8 days' samples, and a gate that hit its time limit
+ * began at about 68% with the CPU's at 4%. At 40% ordinary gates would wait too and spend the run's 30 minutes.
+ */
 export const DEFAULT_LOAD_PAUSE = 60;
 
 /** Readings stay under the threshold this long before a hold releases. */
@@ -39,8 +45,8 @@ export const parseLoadPause = (value: string | undefined, config?: unknown): num
 export type LoadPausePorts = {
   /** The threshold in percent: a reading's `avg60` at or over it holds. */
   threshold: number;
-  /** The machine's CPU pressure now; `readMachineCpu` in a run. */
-  read: () => MachineCpu | undefined;
+  /** The higher of the machine's CPU and IO pressure now; `readMachineLoad` in a run. */
+  read: () => MachineLoad | undefined;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   say: (line: string) => void;
@@ -106,8 +112,8 @@ export const createLoadPause = (ports: LoadPausePorts): LoadPause => {
     emit();
     endGiveUp();
   };
-  const words = (r: MachineCpu, label: string) =>
-    `Load pause: the machine's CPU pressure is ${r.avg60}% (some avg60${r.estimate ? ", an estimate from the load average" : ""}, at or over ${threshold}%) - ${label} waits until it is under ${threshold}% for ${minutes(releaseMs)}`;
+  const words = (r: MachineLoad, label: string) =>
+    `Load pause: the machine's ${r.io ? "IO" : "CPU"} pressure is ${r.avg60}% (some avg60${r.estimate ? ", an estimate from the load average" : ""}, at or over ${threshold}%) - ${label} waits until it is under ${threshold}% for ${minutes(releaseMs)}`;
 
   const hold = async (label: string, onHold?: () => void): Promise<void> => {
     if (gave) return;
@@ -158,13 +164,13 @@ export const createLoadPause = (ports: LoadPausePorts): LoadPause => {
 };
 
 /**
- * The start line for the hold: what it waits for and how to turn it off; on macOS that the reading is an estimate, and with
- * no reading that this machine gives none, so the run never holds.
+ * The start line for the hold: what it waits for (each pressure this machine gives) and how to turn it off; on macOS that the
+ * reading is an estimate, and with no reading that this machine gives none, so the run never holds.
  */
-export const loadPauseLine = (percent: number, reading: MachineCpu | undefined) =>
-  reading
-    ? `Load pause: gate passes wait while the machine's CPU pressure is at or over ${percent}% (some avg60${reading.estimate ? ", an estimate from the load average" : ""}), ${minutes(LOAD_GIVE_UP_MS)} in all per run; LOAD_PAUSE=0 turns it off`
-    : `Load pause: at ${percent}%, but this machine gives no CPU pressure reading, so the run never holds (LOAD_PAUSE=0 turns it off)`;
+export const loadPauseLine = (percent: number, cpu: MachineCpu | undefined, io: MachineCpu | undefined) =>
+  cpu || io
+    ? `Load pause: gate passes wait while the machine's ${[...(cpu ? ["CPU"] : []), ...(io ? ["IO"] : [])].join(" or ")} pressure is at or over ${percent}% (some avg60${cpu?.estimate ? ", an estimate from the load average" : ""}), ${minutes(LOAD_GIVE_UP_MS)} in all per run; LOAD_PAUSE=0 turns it off`
+    : `Load pause: at ${percent}%, but this machine gives no CPU or IO pressure reading, so the run never holds (LOAD_PAUSE=0 turns it off)`;
 
 /** The run record's `loadPause` for a change: the running total, and `gaveUp` only when true. */
 export const loadRecord = (change: { heldMs: number; gaveUp: boolean }): { heldMs: number; gaveUp?: true } => ({ heldMs: change.heldMs, ...(change.gaveUp ? { gaveUp: true as const } : {}) });

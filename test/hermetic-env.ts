@@ -45,8 +45,8 @@
 //    the developer's Herdr app home, Herdr TUI config or the plugin's state directory: a test's `sandcastle herdr
 //    configure --remove` once deleted a real installed app mod, and one linked here deletes the plugin's
 //    Agents-view flag.
-//  - `SANDCASTLE_TEST_MACHINE_CPU` is `none`: `readMachineCpu` (src/peaks.ts), called with no injected host, then gives no
-//    reading, so no test's gate pass, judgement or hold depends on the machine's real CPU load (a loaded developer
+//  - `SANDCASTLE_TEST_MACHINE_CPU` is `none`: `readMachineCpu` and `readMachineIo` (src/peaks.ts), called with no injected host, then gives no
+//    reading, so no test's gate pass, judgement or hold depends on the machine's real load (a loaded developer
 //    machine, full-check and the macOS CI leg would flake otherwise). A test that wants readings injects them.
 //  - Names the code reads as a setting or a credential are removed: HERDR_*, HC_* (herdr-core's, so a test run
 //    from a herdr-core terminal never probes the developer's core), TMUX*, SANDCASTLE_* (but not

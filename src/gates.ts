@@ -41,7 +41,7 @@ export type Failure = { name: string; command: string; exitCode: number; output:
 export const exitWords = (f: Pick<Failure, "exitCode" | "oom">) => `exit ${f.exitCode}${f.oom ? `, ${f.oom}` : ""}`;
 // `waitMs`: how long the run waited for a machine-wide gates slot before its first gate started; a base run
 // (`gateBase`) adds its wait for a machine-wide sandbox slot.
-// `loadHeldMs`: how long the run held this pass for the machine's CPU pressure (`LOAD_PAUSE`, src/load-pause.ts) before it asked for
+// `loadHeldMs`: how long the run held this pass for the machine's CPU or IO pressure (`LOAD_PAUSE`, src/load-pause.ts) before it asked for
 // a gates slot; never part of `waitMs`, which is the slot wait alone. Absent at 0.
 // `peakMib`: the sandbox's peak memory so far, read after the pass (src/peaks.ts); absent where the kernel gives none.
 // `pressureSome`, `pressureFull`: the highest memory pressure (`avg10`, percent) read in the sandbox while this pass ran; absent at 0 or where the kernel gives none.
@@ -91,7 +91,7 @@ export const clip = (text: string, head = 8_000, tail = 24_000) =>
 export type GateProgress = {
   /** No gates slot was free; the run waits for one. */
   wait?: () => void;
-  /** The run holds this pass for the machine's CPU pressure (`LOAD_PAUSE`) before it asks for a gates slot; called once, when the hold begins. */
+  /** The run holds this pass for the machine's CPU or IO pressure (`LOAD_PAUSE`) before it asks for a gates slot; called once, when the hold begins. */
   loadWait?: () => void;
   /**
    * The gates slot was granted: called once per grant, inside the slot, before the load-hold line is written and before the
@@ -190,7 +190,7 @@ const restoreGateChanges = async (sandbox: Parameters<typeof execGate>[0], befor
   return [...tracked, ...added];
 };
 
-// The run's hold for the machine's CPU pressure (`createLoadPause(...).hold`), set by `burndown()` for a turn and cleared when it ends:
+// The run's hold for the machine's CPU or IO pressure (`createLoadPause(...).hold`), set by `burndown()` for a turn and cleared when it ends:
 // module state, as every gate pass of a run - a ticket's, a landing's, the base's and the verify's - goes through `runGates`.
 // `sandcastle gates` and `sandcastle land` set none and are never held.
 type LoadHold = (label: string, onHold?: () => void) => Promise<void>;
@@ -246,7 +246,7 @@ export const repairCheck = (project: Pick<Project, "gates">, failure: Failure, r
 // from the red one, in config order, since the gates before it already passed on this tree. The log and the
 // progress keep the configured numbering (`gate 2/3`), and a name that is no gate starts at the first.
 export const runGates = async (project: Project, sandbox: Parameters<typeof execGate>[0] & { sandboxId?: string }, label: string, all = false, progress: GateProgress = {}, priority = false, from?: string, rerunOnRed = false, thirdOnDisjoint = false, claim?: SlotClaim): Promise<GateRun> => {
-  // Held for the machine's CPU pressure before the pass asks for its gates slot, so the hold is no part of the slot wait.
+  // Held for the machine's CPU or IO pressure before the pass asks for its gates slot, so the hold is no part of the slot wait.
   let held = false;
   const heldSince = Date.now();
   await loadHold?.(label, () => {
@@ -942,7 +942,7 @@ export const timingLines = <L extends { ms: number; waitMs?: number; loadHeldMs?
  * The `ms`, `waitMs` and `loadHeldMs` of a step's timings line, given its elapsed time. A gate run's slot wait is
  * `waitMs`, not part of `ms`: a ticket that queued behind others for a slot once recorded the queue
  * as gate time, which `typicalTimes`, the status view's "twice the usual" age and the estimate read. Its hold for the
- * machine's CPU pressure (`LOAD_PAUSE`) is `loadHeldMs`, out of `ms` the same way and never part of `waitMs`.
+ * machine's CPU or IO pressure (`LOAD_PAUSE`) is `loadHeldMs`, out of `ms` the same way and never part of `waitMs`.
  */
 export const stepTimes = (elapsed: number, result: unknown): { ms: number; waitMs?: number; loadHeldMs?: number } => {
   const r = result as { waitMs?: unknown; loadHeldMs?: unknown } | undefined;

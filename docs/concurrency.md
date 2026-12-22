@@ -205,9 +205,12 @@ Three things to know: the macOS estimate reaches 60% only at a load of 2.5 times
 more; WSL2's PSI sees the Linux VM, not load on the Windows side; and the machine figure includes
 the kit's own gates and agents, not only other work.
 A run **holds a gate pass while the machine is busy** (`LOAD_PAUSE`, on by default at 60%).
-Before a gate pass asks for its gates slot, the run reads the machine-wide CPU pressure (`some`
-`avg60`); at or over the threshold the pass waits, and goes on once the readings have stayed under
-it for 2 minutes (a reading at or over restarts the 2 minutes).
+Before a gate pass asks for its gates slot, the run reads the machine-wide CPU pressure and IO
+pressure (`some` `avg60`; IO from `/proc/pressure/io`, so not on macOS); with either at or over the
+threshold the pass waits, and goes on once both have stayed under it for 2 minutes (a reading at or
+over restarts the 2 minutes).
+The wait's line names the pressure that began it, the higher one when both are over.
+IO counts because a saturated disk slows gates while the CPU is mostly idle and its pressure is low.
 Every gate pass of the run is held - a ticket's, a landing's, the base gates and the verify - and
 its ticket shows `waiting: machine load`; a ticket's own sandbox slot is freed meanwhile, as in a
 wait for a gates slot, and agent passes go on.
@@ -215,7 +218,7 @@ It is not the usage pause: no ticket parks and no sandbox closes.
 The hold gives up after 30 minutes in all per run (two passes held at once count once): every hold
 releases, the run holds nothing again, and the closing summary has a `Load pause` line with the time
 and, if it gave up, that later passes ran under load.
-A machine that gives no reading (see above) never holds.
+A machine that gives neither reading (see above) never holds; one that gives one is judged by it.
 `LOAD_PAUSE=0`, or `loadPause: false` in `.sandcastle/config.ts`, turns it off.
 The wait is its own figure in the gates log (`# held Ns for machine load`) and the timings
 (`loadHeldMs`), apart from the gates slot wait.
