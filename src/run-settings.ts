@@ -39,7 +39,7 @@ export type ResolvedSettings = {
   usageStop?: number;
   /** The plan usage in percent at which the run pauses itself and resumes after the window's reset (`USAGE_PAUSE`, or the project's `usagePause`); absent when it is off. In the settings group too, so a summary never reads as if nothing watched the plan. */
   usagePause?: number;
-  /** The machine-wide CPU pressure in percent (`some` `avg60`) at or over which the run holds each gate pass (`LOAD_PAUSE`, or the project's `loadPause`, else 60); absent when it is off. In the settings group too. */
+  /** The machine-wide CPU or IO pressure in percent (`some` `avg60`) at or over which the run holds each gate pass (`LOAD_PAUSE`, or the project's `loadPause`, else 60); absent when it is off. In the settings group too. */
   loadPause?: number;
   /** Whether the session that started the run keeps its prompt cache warm while the run is live: false when the machine settings say `false`, else the project's value, else true. */
   keepWarm: boolean;

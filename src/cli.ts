@@ -65,6 +65,8 @@
 //                    those with no line apart; read-only, no model calls
 //   status [s] [all] the live status view (refresh every s seconds, 0 = once);
 //                    it fits its pane unless given "all"
+//                    `--brief`: at most five lines (running or ended, landed, red with reason, in flight,
+//                    waiting), long lists cut with a count; prints once, never the live view
 //                    `--json`: the ticket rows of one reading as JSON (`ticketRows`, `src/status-rows.ts`), for other views
 //                    `--json --frame`: `{ table, frame, run }`, the same rows and beside them the logo, title,
 //                    lanes and legend as text and palette tones (`frameFacts`, `src/status-frame.ts`), and
@@ -84,9 +86,14 @@
 //                    tickets, hot and unmergeable files, a rough turn count; read-only, exit 0;
 //                    given tickets, only those are linted (pass the run's own), and a blocker
 //                    outside them is listed as a wait, as the run would hold it
-//   requeue <ticket> [--note TEXT]
+//   requeue <ticket> [--note TEXT | --keep-green]
 //                    put a ticket back in the queue (hold label off) with an optional
-//                    note for the next run; on a queued ticket, only adds the note
+//                    note for the next run; on a queued ticket, only adds the note.
+//                    DROPS the ticket's recorded green review and gates
+//                    (.sandcastle/logs/heads.json), so the next run implements it again,
+//                    and says so before it does.
+//                    `--keep-green`: keeps them, so only the gates re-run; refused,
+//                    with the reason, when no green review is recorded
 //   blockers         open tickets whose comments say "blocked by" while the body does not
 //                    (a run reads only the body), and queued ones whose blockers can never
 //                    close (missing, a cycle) or are ignored; no model calls
@@ -176,13 +183,13 @@ import { limit, parseCapArgs, setCap, standing, standingLine } from "./pool.ts";
 import { dockerRunner, preview, previewLines, unlanded } from "./preview.ts";
 import { changelogSince, closingReport, drainTotals, type Facts, findRun, gather, operatorSteps, runLogsRoot, summary } from "./report.ts";
 import { LABEL_LAG_REMINDER, makeTracker, parseRequeueArgs, requeueTicketWithEffect } from "./tracker.ts";
-import { archiveFinishedLogs, assertCleanBase, exitOnSignal, forgetHead, namedTicketsFromEnv, parseRunArgs, preflight, readOutcomes, recordDrain, rewordLibraryLines } from "./run.ts";
+import { archiveFinishedLogs, assertCleanBase, exitOnSignal, forgetHead, headDropLine, namedTicketsFromEnv, noGreenReason, parseRunArgs, preflight, readOutcomes, recordDrain, rewordLibraryLines } from "./run.ts";
 import { claudeCredentials, cleanProject, ensureImage, KIT, machineSettings, projectApiKeySpend, sandboxCpus } from "./sandbox.ts";
 import { resolveSettings, settingsGroup } from "./run-settings.ts";
 import { DOCKER_INFO_ENV, readDockerInfo, runtimeProblemNow } from "./runtime.ts";
 import { changesDiffLines, changesLines, kitVersion, markUpdated, recordedRelease, upgradeLines, updatedLine, versionFacts } from "./upgrading.ts";
 import { createLoadPause } from "./load-pause.ts";
-import { readMachineCpu } from "./peaks.ts";
+import { readMachineLoad } from "./peaks.ts";
 import { checkUsageSettings, recordedUsage, resumeClock, usageCommand, usagePauseWords } from "./usage.ts";
 import { resolveVersions, toolsFloorLine, versionsLine } from "./versions.ts";
 import { lockWorktree } from "./worktree-lock.ts";
@@ -385,7 +392,7 @@ try {
       const loadPause =
         settings.loadPause === undefined
           ? undefined
-          : createLoadPause({ threshold: settings.loadPause, read: () => readMachineCpu(), now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), say: (line) => console.log(line) });
+          : createLoadPause({ threshold: settings.loadPause, read: () => readMachineLoad(), now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), say: (line) => console.log(line) });
       sandboxPanes(project);
       checkUsageSettings();
       // A token that cannot see the repo would crash every ticket on its first `gh issue view`: refused before the billing question, an image or a sandbox.
@@ -770,12 +777,21 @@ try {
       const tracker = makeTracker(project);
       // A ticket-file requeue commits to the base branch, and a live run that sees the base move lands nothing.
       if (tracker.kind === "files") lockRun(project);
-      const { message, relabelled } = requeueTicketWithEffect(tracker, project.label, args);
+      const { id, keepGreen } = parseRequeueArgs(args);
+      const { message, relabelled } = requeueTicketWithEffect(tracker, project.label, args, () => {
+        if (keepGreen) {
+          const why = noGreenReason(project.root, project.baseBranch, id);
+          if (why) throw new OperatorError(`${tracker.ref(id)}: --keep-green refused, ${why}. Nothing was changed.`);
+          return;
+        }
+        const drop = headDropLine(project.root, id);
+        if (drop) console.log(`${tracker.ref(id)}: ${drop}`);
+      });
       console.log(message);
       if (relabelled) console.log(LABEL_LAG_REMINDER);
       // A requeue asks for new work: without this, a kept green branch would land on the next run unread.
-      const { id } = parseRequeueArgs(args);
-      if (forgetHead(project.root, id)) console.log(`${tracker.ref(id)}: its recorded green head was dropped, so the next run re-implements it.`);
+      if (!keepGreen) forgetHead(project.root, id);
+      else console.log(`${tracker.ref(id)}: its green result is kept, so the next run re-runs the gates without implement or review (a conflict with the base gets a resolver first; a person's comment since the review, a full review).`);
       // Warn only: a re-run of such a ticket costs a pipeline and ends held for the same paths.
       // Last, and never fatal: a failed re-read of the ticket must not undo a requeue that happened.
       try {

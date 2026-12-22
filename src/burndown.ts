@@ -41,7 +41,7 @@ import { openSandboxView, type SandboxView, sandboxPanes } from "./herdr.ts";
 import { terminalHost } from "./terminal-host.ts";
 import { coreStatusLine } from "./herdr-core.ts";
 import { registerRun } from "./live-runs.ts";
-import { agentBaseline, onNoPsi, cpuFields, cpuOf, peakOf, pressureFields, pressureOf, readMachineCpu, recordPeak, sampling } from "./peaks.ts";
+import { agentBaseline, onNoPsi, cpuFields, cpuHigh, cpuOf, peakOf, pressureFields, pressureOf, readMachineCpu, readMachineIo, recordPeak, sampling } from "./peaks.ts";
 import { isTicketState, type PlanUsage, type RunRecord, type TicketRecord, type TicketState } from "../mod/hooks/run-record.ts";
 import { createSharedMeter, estimateBeside, estimateSlots, joinPool, leaseSlot, limit, limitWithSource, myShare, otherRuns, recordOfRun, setDemand, setLandingNear, sharedBelowAsk, type SlotClaim, type SlotLease, splitAtStart, startLines, uncountRoom, uncountSlot, usage, type WaitReason } from "./pool.ts";
 import {
@@ -533,7 +533,7 @@ export const addChangelog = (have: string[], read: ChangelogScan, narrow = false
   return read.why.length;
 };
 
-/** A problem outside its ticket that an agent named in a `followups` item: the kit files it for triage once the run has landed. */
+/** A problem outside its ticket that an agent named in a `followups` item: the kit files it for triage as it is reported. */
 export type FollowUp = {
   title: string;
   evidence: string;
@@ -981,7 +981,7 @@ const testIssuesThisRun: TestIssues = new Map();
 export const fileFollowUps = async (
   tracker: Pick<Tracker, "create" | "ref" | "comment"> & Partial<Pick<Tracker, "open" | "openAsync">>,
   followUps: readonly FollowUp[],
-  o: { dryRun: boolean; write: (fn: () => string) => Promise<string>; seen?: Set<string>; places?: Places; byTest?: TestIssues; exists: PathExists; named?: NamedOnBase; triage?: string },
+  o: { dryRun: boolean; write: (fn: () => string) => Promise<string>; seen?: Set<string>; places?: Places; byTest?: TestIssues; exists: PathExists; named?: NamedOnBase; triage?: string; awaiting?: { list?: Ticket[] }; filed?: (filed: FiledFollowUp) => void },
 ): Promise<FiledFollowUp[]> => {
   const seen = o.seen ?? new Set<string>();
   const places = o.places ?? new Map();
@@ -990,19 +990,21 @@ export const fileFollowUps = async (
     for (const t of f.tests ?? []) if (!byTest.has(t)) byTest.set(t, id);
   };
   const out: FiledFollowUp[] = [];
-  // The open tickets awaiting triage, read once for the batch and only when a follow-up gets as far as a new ticket. A
+  // The open tickets awaiting triage, read once for the batch (once for a book, which passes `awaiting`) and only when a follow-up gets as far as a new ticket. A
   // list that fails, or is not answered in time (`TRACKER_READ_MS`), files as before: the check is a courtesy, never a
   // reason to lose a follow-up. Read asynchronously: up to 500 issues, while the run's other work goes on.
-  let awaiting: Ticket[] | undefined;
+  const awaiting = o.awaiting ?? {};
+  let unread: Ticket[] | undefined;
   const awaitingTriage = async (): Promise<Ticket[]> => {
-    if (awaiting) return awaiting;
+    if (awaiting.list) return awaiting.list;
+    // A failed read is not kept: the next batch tries again.
+    if (unread) return unread;
     try {
       const open = o.triage === undefined || !tracker.open ? [] : tracker.openAsync ? await tracker.openAsync(false) : tracker.open(false);
-      awaiting = open.filter((t) => t.labels?.includes(o.triage!) || t.status === o.triage);
+      return (awaiting.list = open.filter((t) => t.labels?.includes(o.triage!) || t.status === o.triage));
     } catch {
-      awaiting = [];
+      return (unread = []);
     }
-    return awaiting;
   };
   for (const f of followUps) {
     const key = titleKey(f.title);
@@ -1054,9 +1056,13 @@ export const fileFollowUps = async (
       seen.add(key);
       addPlace(places, place, id);
       tie(f, id);
+      if (o.triage !== undefined) awaiting.list?.push({ id, title: f.title, body, comments: [], status: o.triage, labels: [o.triage] });
     } catch (error) {
       out.push({ ...at, failed: errorLine(error) });
+      continue;
     }
+    // Told at once, not with the batch: a run killed before the next item must know this one has its issue.
+    o.filed?.(out.at(-1)!);
   }
   return out;
 };
@@ -1072,7 +1078,7 @@ export const fileFollowUps = async (
  * failed to file stays held, and a dry run lists and comments none.
  *
  * `file` files the entries still unfiled (`fileFollowUps`) and writes what each became to the record, and
- * returns those it settled now: calling it again files nothing twice, and a title whose filing failed is
+ * returns those it settled now: calls wait for one another, calling it again files nothing twice, and a title whose filing failed is
  * not tried again by it. `unsafe` is the reason when writing to the tracker is not safe - the shared
  * `.git` changed - and then nothing is written: each stays in the record as failed with that reason, which
  * the summary lists under Needs you as one to file by hand. A dry run writes nothing either way, so
@@ -1091,7 +1097,7 @@ export type NamedFollowUp = { title: string; id?: string; phase?: string; from?:
 export const createFollowUpBook = (
   run: { update(fields: { followUps: FiledFollowUp[] }): void },
   o: {
-    tracker: Pick<Tracker, "create" | "ref" | "comment"> & Partial<Pick<Tracker, "open">>;
+    tracker: Pick<Tracker, "create" | "ref" | "comment"> & Partial<Pick<Tracker, "open" | "kind">>;
     dryRun: boolean;
     /** The triage label (GitHub) or status (files): a follow-up that repeats an open ticket carrying it is a comment on that ticket. */
     triage?: string;
@@ -1104,9 +1110,16 @@ export const createFollowUpBook = (
     named?: NamedOnBase;
     /** What earlier runs filed (`filedBefore`): the same finding named again is a comment on that issue, as a repeat within a run is. */
     earlier?: readonly FiledFollowUp[];
+    /**
+     * Told after each line: a run files it then, so that stopping or killing it leaves none waiting for the close-out.
+     * Never told with ticket files: a filing there is a commit on the base, which a landing under way takes for the base moving.
+     */
+    onPush?: () => void;
   },
 ): FollowUpBook => {
   const seen = o.seen ?? new Set<string>();
+  const onPush = o.tracker.kind === "files" ? undefined : o.onPush;
+  const awaiting: { list?: Ticket[] } = {};
   const places = o.places ?? new Map();
   const byTest = o.byTest ?? new Map<string, string>();
   // Older records may lack evidence, so a filing is met by its title: the same one, or a match under the place rules.
@@ -1118,6 +1131,46 @@ export const createFollowUpBook = (
   // By title, in the order the lines arrived: what the run record's `followUps` holds.
   const listed = new Map<string, FiledFollowUp>();
   const keep = () => run.update({ followUps: [...listed.values()] });
+  // `file`, one call at a time: two at once would each find the same entry unfiled, and file it twice.
+  let tail: Promise<unknown> = Promise.resolve();
+  const fileNow = async (unsafe?: string): Promise<FiledFollowUp[]> => {
+    const unfiled = heard.filter((f) => {
+      const at = listed.get(titleKey(f.title));
+      return at && !at.id && !at.failed;
+    });
+    const refuse = unsafe !== undefined && !o.dryRun;
+    const settled = await fileFollowUps(o.tracker, unfiled, {
+      dryRun: o.dryRun,
+      // Not the tracker's own refusal, but recorded as one: it is the same entry, and the same line to file by hand.
+      write: refuse ? async () => { throw new Error(unsafe); } : o.write,
+      seen,
+      places,
+      byTest,
+      exists: o.exists,
+      named: o.named,
+      triage: o.triage,
+      awaiting,
+      filed: (s) => {
+        listed.set(titleKey(s.title), s);
+        keep();
+      },
+    });
+    // One met as a repeat of an issue already there (an open ticket awaiting triage) is a comment, not returned: left
+    // listed with no id, the summary would tell a person to file by hand the very duplicate the comment avoided.
+    const commented = unfiled.map((f) => titleKey(f.title)).filter((key) => seen.has(key) && !settled.some((s) => titleKey(s.title) === key));
+    for (const key of commented) listed.delete(key);
+    if (settled.length) for (const s of settled) listed.set(titleKey(s.title), s);
+    if (settled.length || commented.length) keep();
+    if (!o.dryRun && !refuse) {
+      repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
+      const ready = repeats.filter((f) => placeOf(places, placeSeat(f, o.exists, o.named)));
+      // A comment that fails is not recorded: it stays held, and the next `file` tries it again.
+      if (ready.length) await fileFollowUps(o.tracker, ready, { dryRun: false, write: o.write, seen, places, byTest, exists: o.exists, named: o.named });
+      repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
+    }
+    if (!settled.length) return [];
+    return [...new Set(settled.map((s) => titleKey(s.title)))].map((key) => listed.get(key)!);
+  };
   return {
     push(f) {
       const key = titleKey(f.title);
@@ -1126,6 +1179,7 @@ export const createFollowUpBook = (
         const place = placeSeat(f, o.exists, o.named);
         if (placeOf(listedPlaces, place) || placeOf(places, place)) {
           repeats.push(f);
+          onPush?.();
           return;
         }
         addPlace(listedPlaces, place, "");
@@ -1134,39 +1188,12 @@ export const createFollowUpBook = (
       if (listed.has(key)) return;
       listed.set(key, recordedOf(f));
       keep();
+      onPush?.();
     },
-    async file(unsafe) {
-      const unfiled = heard.filter((f) => {
-        const at = listed.get(titleKey(f.title));
-        return at && !at.id && !at.failed;
-      });
-      const refuse = unsafe !== undefined && !o.dryRun;
-      const settled = await fileFollowUps(o.tracker, unfiled, {
-        dryRun: o.dryRun,
-        // Not the tracker's own refusal, but recorded as one: it is the same entry, and the same line to file by hand.
-        write: refuse ? async () => { throw new Error(unsafe); } : o.write,
-        seen,
-        places,
-        byTest,
-        exists: o.exists,
-        named: o.named,
-        triage: o.triage,
-      });
-      // One met as a repeat of an issue already there (an open ticket awaiting triage) is a comment, not returned: left
-      // listed with no id, the summary would tell a person to file by hand the very duplicate the comment avoided.
-      const commented = unfiled.map((f) => titleKey(f.title)).filter((key) => seen.has(key) && !settled.some((s) => titleKey(s.title) === key));
-      for (const key of commented) listed.delete(key);
-      if (settled.length) for (const s of settled) listed.set(titleKey(s.title), s);
-      if (settled.length || commented.length) keep();
-      if (!o.dryRun && !refuse) {
-        repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
-        const ready = repeats.filter((f) => placeOf(places, placeSeat(f, o.exists, o.named)));
-        // A comment that fails is not recorded: it stays held, and the next `file` tries it again.
-        if (ready.length) await fileFollowUps(o.tracker, ready, { dryRun: false, write: o.write, seen, places, byTest, exists: o.exists, named: o.named });
-        repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
-      }
-      if (!settled.length) return [];
-      return [...new Set(settled.map((s) => titleKey(s.title)))].map((key) => listed.get(key)!);
+    file(unsafe) {
+      const done = tail.then(() => fileNow(unsafe));
+      tail = done.catch(() => {});
+      return done;
     },
     namedFrom(from) {
       const out = new Map<string, NamedFollowUp>();
@@ -3008,7 +3035,7 @@ export const createPipeline = (ctx: PipelineContext) => {
         // The note says the gate ran three times: only true when the third run went red on that same gate.
         else if (gated.failure.name === second.name) threeRuns = { red: gated.failure, note: threeRunsNote(gated.failure.name, [...earlier, gated.failure]) };
       }
-      // A red that only the machine's load made (every failure a test timeout, high machine-wide CPU pressure over the
+      // A red that only the machine's load made (every failure a test timeout, high machine-wide CPU or IO pressure over the
       // pass) has nothing for a repair pass to fix: the gate runs once more instead. Once per attempt, never inside the
       // repair loop, where a red is the repair's. With no high reading (or no reading) the flow above stands.
       let loadRed = false;
@@ -3017,7 +3044,7 @@ export const createPipeline = (ctx: PipelineContext) => {
       if (gated.failure && !forced && attempts > 0 && loadMade(gated)) {
         const loaded = gated;
         for (const f of loaded.failures) for (const t of wholeTests(f)) loadTests.add(t);
-        console.log(`${ref(issue.id)}: ${gated.failure.name} red on test timeouts under machine load (CPU pressure ${gated.cpuMachineMean}%${gated.cpuEstimate ? ", an estimate from the load average" : ""}) - no repair pass, gating once more`);
+        console.log(`${ref(issue.id)}: ${gated.failure.name} red on test timeouts under machine load (${cpuHigh(gated) ? `CPU pressure ${gated.cpuMachineMean}%${gated.cpuEstimate ? ", an estimate from the load average" : ""}` : `IO pressure ${gated.ioMachineMean}%`}) - no repair pass, gating once more`);
         at?.gates?.();
         // From the red gate on, as the flake re-run above does: the gates before it passed on this tree and may be a
         // build or an e2e run that takes minutes. Without `regate`, or with the red gate not among the results, a full run.
@@ -3366,7 +3393,7 @@ export const burndown = async (project: Project, turn?: TurnOptions): Promise<bo
   }
 };
 
-/** What `sandcastle run` hands each turn. `loadPause` is the run's one hold for the machine's CPU pressure, absent when `LOAD_PAUSE` is off. */
+/** What `sandcastle run` hands each turn. `loadPause` is the run's one hold for the machine's CPU or IO pressure, absent when `LOAD_PAUSE` is off. */
 // `psi`: the run's own, across its turns: whether the no-PSI line was said.
 // `runStart`: when the person started the run (ms), the same for every turn: a later turn's own start would let an outsider's edit made during an earlier turn through.
 // `startLines`: the run's own too, the start lines its turns said, by name (`sayStart`): a later turn says one again only when it changed.
@@ -3813,7 +3840,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       times = stepTimes(Date.now() - since, result);
       // Only the wait inside the step is in `took`; the slot wait before it never was (see `withQueued`).
       if (issue && times.waitMs) waited.set(issue, (waited.get(issue) ?? 0) + times.waitMs);
-      // The hold for the machine's CPU pressure is out of the usual time as a slot wait is.
+      // The hold for the machine's CPU or IO pressure is out of the usual time as a slot wait is.
       if (issue && times.loadHeldMs) waited.set(issue, (waited.get(issue) ?? 0) + times.loadHeldMs);
       times = withQueued(times, queuedMs);
       tokens = runTokens(result);
@@ -3917,12 +3944,12 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
           endpoint: () => usageEndpointWindows(env),
           say: (line) => console.log(line),
         });
-  // `LOAD_PAUSE`: every gate pass of this turn - the base gates, a ticket's, a landing's and the verify - is held while the machine's CPU pressure is high (src/load-pause.ts).
+  // `LOAD_PAUSE`: every gate pass of this turn - the base gates, a ticket's, a landing's and the verify - is held while the machine's CPU or IO pressure is high (src/load-pause.ts).
   if (turn?.loadPause && settings.loadPause !== undefined) {
     const pause = turn.loadPause;
     pause.listen((change) => run.update({ loadPause: loadRecord(change) }));
     setLoadHold(pause.hold);
-    skipped += sayStart(memo, "load pause", loadPauseLine(settings.loadPause, readMachineCpu())) ? 0 : 1;
+    skipped += sayStart(memo, "load pause", loadPauseLine(settings.loadPause, readMachineCpu(), readMachineIo())) ? 0 : 1;
   }
   if (settings.usagePause !== undefined) skipped += sayStart(memo, "usage pause", usagePauseLine(settings.usagePause, planUsage.map((u) => u.provider))) ? 0 : 1;
   if (planUsage.length) run.update({ usage: [...planUsage] });
@@ -4049,7 +4076,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       // A ticket's green run, still inside its gates slot (`GateProgress.green`): the run's landing claim is taken before the slot frees,
       // so it goes to the landing and not to the next ticket's gate. `landingPorts` is made below, before any gate runs.
       green: () => landingPorts.claim?.greenGate(id),
-      // Held for the machine's CPU pressure before the pass asks for a slot (`LOAD_PAUSE`): the same words in the heartbeat and the
+      // Held for the machine's CPU or IO pressure before the pass asks for a slot (`LOAD_PAUSE`): the same words in the heartbeat and the
       // ticket's note, and a ticket's own sandbox slot and worker are freed as a wait for a gates slot frees them. The base's and
       // the verify's have no ticket; the hold's own line names them.
       loadWait: () => {
@@ -4157,8 +4184,8 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
   const reports = new Map<string, string>();
   // The hold notes, an agent's <blocked> or the kit's own hold: the ledger says the ticket is held, and gives it no second comment.
   const notes: Note[] = [];
-  // Out-of-scope problems the agents named in their reports' `followups`: in the run record as they arrive, filed after the notes below
-  // or, when the run stops before then, by the stop. A title filed by an earlier turn of this run is not listed again.
+  // Out-of-scope problems the agents named in their reports' `followups`: in the run record as they arrive, and filed then, since
+  // `sandcastle stop`, Ctrl-C and a kill reach no close-out (ticket files: at the close only). A dry run lists them once, at the end. A title filed by an earlier turn of this run is not listed again.
   // And what earlier runs filed from the tickets this turn runs, from the history: a repeat of one is a comment on its issue.
   const followUps = createFollowUpBook(run, {
     tracker,
@@ -4171,6 +4198,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
     exists: onBase(project.root, project.baseBranch),
     named: namedOnBase(project.root, project.baseBranch),
     earlier: filedBefore(project.root, new Set(candidates.map((c) => c.id)), (id) => tracker.isClosed(id)),
+    onPush: DRY_RUN ? undefined : () => void fileTheFollowUps().catch((e) => console.log(`Could not file the agents' follow-ups: ${errorLine(e)}`)),
   });
 
   // Each ticket's red landing gate, for its requeue (`ctx.reds`).
@@ -4701,7 +4729,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       }
     }
   }
-  // Through the same writer, after the run's own tickets: a ticket file is a commit on the base branch.
+  // Whatever is still unfiled, through the same writer, and the wait for filings still under way.
   await fileTheFollowUps();
   // A note refused by the writer's `.git` check: the verify would start a container and run git on the host.
   if (stop.landsNothing) await stopLanding(stopError(stop.headline!), true);

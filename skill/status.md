@@ -4,7 +4,9 @@ This continues SKILL.md: run its "Before every action" first.
 
 `sandcastle status 0` prints a snapshot; `sandcastle status` refreshes every 10 s (run it in a
 separate pane or terminal). `sandcastle status --json` prints one reading's ticket rows as JSON, for a
-program, not for reading. For a run that has ended, `sandcastle report` prints its closing
+program, not for reading. `sandcastle status --brief` prints at most five lines (running or ended,
+landed, red with reason, in flight, waiting) and exits: use it for a repeated check or a wake-up,
+and the full snapshot only when the user asks for it. For a run that has ended, `sandcastle report` prints its closing
 summary: hand it back as run.md's "Close the run" step says. Done when the user has the snapshot
 and, for every row that needs them, its cause read from the log.
 

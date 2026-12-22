@@ -16,10 +16,11 @@ process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 const { createLoadPause, loadPauseLine, loadRecord, parseLoadPause } = await import("../src/load-pause.ts");
 const { loadProject } = await import("../src/config.ts");
 const { resolveSettings, settingsGroup } = await import("../src/run-settings.ts");
+const { readMachineLoad } = await import("../src/peaks.ts");
 const { runGates, setLoadHold, stepTimes, timingLines } = await import("../src/gates.ts");
 const { render } = await import("../src/report.ts");
 type Facts = Parameters<typeof render>[0];
-type Reading = { avg10: number; avg60: number; estimate?: true } | undefined;
+type Reading = { avg10: number; avg60: number; estimate?: true; io?: true } | undefined;
 
 const MIN = 60_000;
 
@@ -118,6 +119,24 @@ test("hold waits at 70%, says why once, and releases after 2 minutes under the t
   assert.ok(held >= 3 * MIN && held <= 3 * MIN + 10_000, `held ${held} ms: the minute busy and the 2 minutes quiet`);
   assert.equal(pause.heldMs(), held);
   assert.equal(pause.gaveUp(), false);
+});
+
+test("IO pressure alone holds, from the pressure files: the line names IO, and it releases as CPU does", async () => {
+  const w = world();
+  const start = w.now();
+  const said: string[] = [];
+  const dir = mkdtempSync(join(tmpdir(), "sandcastle-load-pause-"));
+  const psi = (avg60: number) => `some avg10=${avg60} avg60=${avg60} avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n`;
+  writeFileSync(join(dir, "cpu"), psi(9));
+  const read = () => {
+    writeFileSync(join(dir, "io"), psi(w.now() - start < MIN ? 68 : 30));
+    return readMachineLoad({ platform: "linux", readFile: (path) => readFileSync(path.replace("/proc/pressure", dir), "utf8") });
+  };
+  const pause = createLoadPause({ threshold: 60, read, now: w.now, sleep: w.sleep, say: (l) => said.push(l) });
+  await w.drive(pause.hold("base gates"));
+  assert.deepEqual(said, ["Load pause: the machine's IO pressure is 68% (some avg60, at or over 60%) - base gates waits until it is under 60% for 2 minutes"]);
+  const held = w.now() - start;
+  assert.ok(held >= 3 * MIN && held <= 3 * MIN + 10_000, `held ${held} ms: the minute busy and the 2 minutes quiet`);
 });
 
 test("a reading at the threshold inside the 2 minutes restarts them", async () => {
@@ -232,11 +251,12 @@ test("onChange gets the running total while holding, at the release, and gaveUp 
 });
 
 test("the start line names the threshold, the limit and the off switch, the estimate, and a machine with no reading", () => {
-  const line = loadPauseLine(60, pressure(3));
+  const line = loadPauseLine(60, pressure(3), pressure(3));
+  assert.match(line, /the machine's CPU or IO pressure is at or over 60%/);
   assert.match(line, /at or over 60% \(some avg60\), 30 minutes in all per run; LOAD_PAUSE=0 turns it off/);
   assert.doesNotMatch(line, /estimate/);
-  assert.match(loadPauseLine(60, pressure(3, true)), /an estimate from the load average/);
-  assert.match(loadPauseLine(60, undefined), /gives no CPU pressure reading, so the run never holds/);
+  assert.match(loadPauseLine(60, pressure(3, true), undefined), /the machine's CPU pressure is at or over 60% \(some avg60, an estimate from the load average/);
+  assert.match(loadPauseLine(60, undefined, undefined), /gives no CPU or IO pressure reading, so the run never holds/);
 });
 
 // ---------------------------------------------------------------------------
@@ -417,10 +437,10 @@ test("the Settings line names the load pause when the run's settings carry one",
 
 test("the summary says how long gate passes waited for the machine, and that the run gave up", () => {
   const held = render(facts({ settings: settings({ loadPause: 60 }), loadPause: { heldMs: 600_000 } }));
-  assert.match(held, /^Load pause: gate passes waited 10m in all for the machine's CPU pressure \(at or over 60%, some avg60\)$/m);
+  assert.match(held, /^Load pause: gate passes waited 10m in all for the machine's CPU or IO pressure \(at or over 60%, some avg60\)$/m);
   assert.doesNotMatch(held, /gave up/);
   const gaveUp = render(facts({ settings: settings({ loadPause: 60 }), loadPause: { heldMs: 1_800_000, gaveUp: true } }));
-  assert.match(gaveUp, /^Load pause: gate passes waited 30m in all for the machine's CPU pressure \(at or over 60%, some avg60\) - gave up after 30 min, so later gate passes ran under load$/m);
+  assert.match(gaveUp, /^Load pause: gate passes waited 30m in all for the machine's CPU or IO pressure \(at or over 60%, some avg60\) - gave up after 30 min, so later gate passes ran under load$/m);
   assert.doesNotMatch(render(facts({ loadPause: { heldMs: 0 } })), /Load pause:/);
   assert.doesNotMatch(render(facts()), /Load pause:/);
 });
