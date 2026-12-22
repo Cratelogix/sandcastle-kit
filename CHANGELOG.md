@@ -11,7 +11,7 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ### Fixed
 
-- **Stopping or killing a run no longer loses the findings its agents reported.** Each `followups` item is filed for triage as the pass that reports it ends, not after the run has landed; Ctrl-C and `sandcastle stop` never reached that step. The close-out files nothing twice. With ticket files, the new ticket is a commit on the base branch during the run. A finding still waiting to be filed at the moment of the kill is left in the run record to file by hand.
+- **With GitHub issues, stopping or killing a run no longer loses the findings its agents reported.** Each `followups` item is filed for triage as the pass that reports it ends, not after the run has landed; Ctrl-C and `sandcastle stop` never reached that step. The close-out files nothing twice, and the open issues awaiting triage are read once. Ticket files are still filed at the close, as each filing is a commit on the base branch. A finding still waiting to be filed at the moment of the kill is left in the run record to file by hand.
 
 ### Added
 

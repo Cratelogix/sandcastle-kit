@@ -297,3 +297,31 @@ test("filed as each is reported: the issue is on record before the next create, 
   assert.deepEqual(recorded(), ["101", "102"]);
   assert.deepEqual(onRecord[1], ["101", undefined], "the first issue was not on record when the second was made");
 });
+
+test("ticket files file nothing mid-run, since a filing moves the base, and file once at the close", async () => {
+  const root = repo();
+  const record = recordRun({ root, name: "fixture" } as unknown as Project);
+  const made: string[] = [];
+  const tracker = { kind: "files" as const, ref: (id: string) => id, comment: () => {}, create: (title: string) => String(made.push(title)) };
+  let told = 0;
+  const book = createFollowUpBook(record, { tracker, dryRun: false, write: direct, exists: anyPath, onPush: () => void told++ });
+  book.push({ title: "A gap in src/a.ts:1", evidence: "", from: "t-1", phase: "implement" });
+  assert.equal(told, 0);
+  await book.file();
+  await book.file();
+  assert.equal(made.length, 1);
+});
+
+test("the tickets awaiting triage are read once for a run's book", async () => {
+  const root = repo();
+  const record = recordRun({ root, name: "fixture" } as unknown as Project);
+  let reads = 0;
+  let made = 0;
+  const tracker = { ref: (id: string) => id, comment: () => {}, create: () => String(++made), open: () => (reads++, []) };
+  const book = createFollowUpBook(record, { tracker, triage: "needs-triage", dryRun: false, write: direct, exists: anyPath });
+  for (const n of [1, 2]) {
+    book.push({ title: `Gap number ${n} in src/f${n}.ts:${n}`, evidence: "", from: "7", phase: "implement" });
+    await book.file();
+  }
+  assert.deepEqual([made, reads], [2, 1]);
+});

@@ -981,7 +981,7 @@ const testIssuesThisRun: TestIssues = new Map();
 export const fileFollowUps = async (
   tracker: Pick<Tracker, "create" | "ref" | "comment"> & Partial<Pick<Tracker, "open" | "openAsync">>,
   followUps: readonly FollowUp[],
-  o: { dryRun: boolean; write: (fn: () => string) => Promise<string>; seen?: Set<string>; places?: Places; byTest?: TestIssues; exists: PathExists; named?: NamedOnBase; triage?: string; filed?: (filed: FiledFollowUp) => void },
+  o: { dryRun: boolean; write: (fn: () => string) => Promise<string>; seen?: Set<string>; places?: Places; byTest?: TestIssues; exists: PathExists; named?: NamedOnBase; triage?: string; awaiting?: { list?: Ticket[] }; filed?: (filed: FiledFollowUp) => void },
 ): Promise<FiledFollowUp[]> => {
   const seen = o.seen ?? new Set<string>();
   const places = o.places ?? new Map();
@@ -990,19 +990,21 @@ export const fileFollowUps = async (
     for (const t of f.tests ?? []) if (!byTest.has(t)) byTest.set(t, id);
   };
   const out: FiledFollowUp[] = [];
-  // The open tickets awaiting triage, read once for the batch and only when a follow-up gets as far as a new ticket. A
+  // The open tickets awaiting triage, read once for the batch (once for a book, which passes `awaiting`) and only when a follow-up gets as far as a new ticket. A
   // list that fails, or is not answered in time (`TRACKER_READ_MS`), files as before: the check is a courtesy, never a
   // reason to lose a follow-up. Read asynchronously: up to 500 issues, while the run's other work goes on.
-  let awaiting: Ticket[] | undefined;
+  const awaiting = o.awaiting ?? {};
+  let unread: Ticket[] | undefined;
   const awaitingTriage = async (): Promise<Ticket[]> => {
-    if (awaiting) return awaiting;
+    if (awaiting.list) return awaiting.list;
+    // A failed read is not kept: the next batch tries again.
+    if (unread) return unread;
     try {
       const open = o.triage === undefined || !tracker.open ? [] : tracker.openAsync ? await tracker.openAsync(false) : tracker.open(false);
-      awaiting = open.filter((t) => t.labels?.includes(o.triage!) || t.status === o.triage);
+      return (awaiting.list = open.filter((t) => t.labels?.includes(o.triage!) || t.status === o.triage));
     } catch {
-      awaiting = [];
+      return (unread = []);
     }
-    return awaiting;
   };
   for (const f of followUps) {
     const key = titleKey(f.title);
@@ -1054,6 +1056,7 @@ export const fileFollowUps = async (
       seen.add(key);
       addPlace(places, place, id);
       tie(f, id);
+      if (o.triage !== undefined) awaiting.list?.push({ id, title: f.title, body, comments: [], status: o.triage, labels: [o.triage] });
     } catch (error) {
       out.push({ ...at, failed: errorLine(error) });
       continue;
@@ -1094,7 +1097,7 @@ export type NamedFollowUp = { title: string; id?: string; phase?: string; from?:
 export const createFollowUpBook = (
   run: { update(fields: { followUps: FiledFollowUp[] }): void },
   o: {
-    tracker: Pick<Tracker, "create" | "ref" | "comment"> & Partial<Pick<Tracker, "open">>;
+    tracker: Pick<Tracker, "create" | "ref" | "comment"> & Partial<Pick<Tracker, "open" | "kind">>;
     dryRun: boolean;
     /** The triage label (GitHub) or status (files): a follow-up that repeats an open ticket carrying it is a comment on that ticket. */
     triage?: string;
@@ -1107,11 +1110,16 @@ export const createFollowUpBook = (
     named?: NamedOnBase;
     /** What earlier runs filed (`filedBefore`): the same finding named again is a comment on that issue, as a repeat within a run is. */
     earlier?: readonly FiledFollowUp[];
-    /** Told after each line: a run files it then, so that stopping or killing it leaves none waiting for the close-out. */
+    /**
+     * Told after each line: a run files it then, so that stopping or killing it leaves none waiting for the close-out.
+     * Never told with ticket files: a filing there is a commit on the base, which a landing under way takes for the base moving.
+     */
     onPush?: () => void;
   },
 ): FollowUpBook => {
   const seen = o.seen ?? new Set<string>();
+  const onPush = o.tracker.kind === "files" ? undefined : o.onPush;
+  const awaiting: { list?: Ticket[] } = {};
   const places = o.places ?? new Map();
   const byTest = o.byTest ?? new Map<string, string>();
   // Older records may lack evidence, so a filing is met by its title: the same one, or a match under the place rules.
@@ -1141,6 +1149,7 @@ export const createFollowUpBook = (
       exists: o.exists,
       named: o.named,
       triage: o.triage,
+      awaiting,
       filed: (s) => {
         listed.set(titleKey(s.title), s);
         keep();
@@ -1170,7 +1179,7 @@ export const createFollowUpBook = (
         const place = placeSeat(f, o.exists, o.named);
         if (placeOf(listedPlaces, place) || placeOf(places, place)) {
           repeats.push(f);
-          o.onPush?.();
+          onPush?.();
           return;
         }
         addPlace(listedPlaces, place, "");
@@ -1179,7 +1188,7 @@ export const createFollowUpBook = (
       if (listed.has(key)) return;
       listed.set(key, recordedOf(f));
       keep();
-      o.onPush?.();
+      onPush?.();
     },
     file(unsafe) {
       const done = tail.then(() => fileNow(unsafe));
@@ -4176,7 +4185,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
   // The hold notes, an agent's <blocked> or the kit's own hold: the ledger says the ticket is held, and gives it no second comment.
   const notes: Note[] = [];
   // Out-of-scope problems the agents named in their reports' `followups`: in the run record as they arrive, and filed then, since
-  // `sandcastle stop`, Ctrl-C and a kill reach no close-out. A dry run lists them once, at the end. A title filed by an earlier turn of this run is not listed again.
+  // `sandcastle stop`, Ctrl-C and a kill reach no close-out (ticket files: at the close only). A dry run lists them once, at the end. A title filed by an earlier turn of this run is not listed again.
   // And what earlier runs filed from the tickets this turn runs, from the history: a repeat of one is a comment on its issue.
   const followUps = createFollowUpBook(run, {
     tracker,
