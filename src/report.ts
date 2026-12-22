@@ -98,7 +98,7 @@ export type Facts = {
   sandboxWaitMs?: number;
   /** Milliseconds the run spent paused (the run record's `pausedMs`). */
   pausedMs?: number;
-  /** The run record's `loadPause`: the time gate passes were held for the machine's CPU pressure (`LOAD_PAUSE`) in all the run's turns so far, and that the run gave up holding. */
+  /** The run record's `loadPause`: the time gate passes were held for the machine's CPU or IO pressure (`LOAD_PAUSE`) in all the run's turns so far, and that the run gave up holding. */
   loadPause?: { heldMs: number; gaveUp?: true };
   /** What this run's timings lines say of its re-runs and its slot waits (`timeLostFromTimings`). */
   timeLost?: TimeLost;
@@ -106,6 +106,8 @@ export type Facts = {
   pressure?: { some: number; full: number; where: string };
   /** The gate pass of this run with the highest machine-wide CPU pressure (its `cpuMachineMean`, percent), where it was read and whether it is the macOS estimate; undefined when none was above 0 or recorded. */
   cpu?: { mean: number; where: string; estimate?: true };
+  /** The same for the machine-wide IO pressure (`ioMachineMean`). */
+  io?: { mean: number; where: string };
   verify?: { green: boolean; line: string; image?: string; failing?: string[]; failingMore?: boolean; dockerfiles?: string[]; gatedTree?: string; cleanTree?: string; likelyLoad?: boolean; skipped?: { commit: string; by?: string; kind?: string }; notRun?: string } | null;
   gateCount: number;
   tickets: Record<string, TicketRecord>;
@@ -387,19 +389,20 @@ export const pressureFromTimings = (text: string, runId: string): { some: number
 /**
  * One run's busiest gate pass by machine-wide CPU pressure from timings.jsonl text: the line with the highest
  * `cpuMachineMean` (the first of equals), where it was read (as `pressureFromTimings` words it) and `estimate` when that
- * line's figure is the macOS load-average estimate.
+ * line's figure is the macOS load-average estimate. With `ioMachineMean` as `key`, the same for the IO pressure.
  */
-export const cpuFromTimings = (text: string, runId: string): { mean: number; where: string; estimate?: true } | undefined => {
+export const cpuFromTimings = (text: string, runId: string, key: "cpuMachineMean" | "ioMachineMean" = "cpuMachineMean"): { mean: number; where: string; estimate?: true } | undefined => {
   let found: { mean: number; where: string; estimate?: true } | undefined;
   for (const raw of text.split("\n")) {
-    let line: { run?: unknown; issue?: unknown; phase?: unknown; cpuMachineMean?: unknown; cpuEstimate?: unknown };
+    let line: { run?: unknown; issue?: unknown; phase?: unknown; cpuMachineMean?: unknown; ioMachineMean?: unknown; cpuEstimate?: unknown };
     try {
       line = JSON.parse(raw);
     } catch {
       continue;
     }
     if (!line || line.run !== runId) continue;
-    const mean = typeof line.cpuMachineMean === "number" && line.cpuMachineMean > 0 ? line.cpuMachineMean : 0;
+    const figure = line[key];
+    const mean = typeof figure === "number" && figure > 0 ? figure : 0;
     if (!mean || (found && mean <= found.mean)) continue;
     const phase = typeof line.phase === "string" ? line.phase : "a pass";
     const where = typeof line.issue === "string" || typeof line.issue === "number" ? (line.issue === "" ? phase : `ticket ${line.issue}'s ${phase}`) : phase;
@@ -676,6 +679,7 @@ const gatherTurn = async (project: Project, run: any, probe: Probe, opened: Open
   const timed = timingsText ? tokensFromTimings(timingsText, run.startedAt) : undefined;
   const pressure = timingsText ? pressureFromTimings(timingsText, run.startedAt) : undefined;
   const cpu = timingsText ? cpuFromTimings(timingsText, run.startedAt) : undefined;
+  const io = timingsText ? cpuFromTimings(timingsText, run.startedAt, "ioMachineMean") : undefined;
   const timeLost = timingsText ? timeLostFromTimings(timingsText, run.startedAt) : undefined;
   const ms = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
 
@@ -694,6 +698,7 @@ const gatherTurn = async (project: Project, run: any, probe: Probe, opened: Open
     byModel: timed?.byModel,
     ...(pressure ? { pressure } : {}),
     ...(cpu ? { cpu } : {}),
+    ...(io ? { io } : {}),
     ...(timeLost ? { timeLost } : {}),
     ...(run.estimate && typeof run.estimate === "object" ? { estimate: run.estimate } : {}),
     ...(ms(run.sharedMs) ? { sharedMs: ms(run.sharedMs) } : {}),
@@ -1554,9 +1559,12 @@ export const render = (f: Facts, plain = false): string => {
   if (f.cpu && f.cpu.mean >= CPU_PRESSURE_HIGH) {
     out.push(`CPU pressure: high - the machine's CPU pressure averaged ${f.cpu.mean}%${f.cpu.estimate ? " (an estimate from the load average)" : ""} over ${f.cpu.where}, so other work on the machine competed with the gates and they ran slower. Run \`sandcastle gates\` when the machine is quiet, or lower maxSandboxes.`);
   }
+  if (f.io && f.io.mean >= CPU_PRESSURE_HIGH) {
+    out.push(`IO pressure: high - the machine's IO pressure averaged ${f.io.mean}% over ${f.io.where}, so other work on the machine competed with the gates for the disk and they ran slower. Run \`sandcastle gates\` when the machine is quiet, or lower maxSandboxes.`);
+  }
   if (f.loadPause && f.loadPause.heldMs > 0) {
     const at = typeof f.settings?.loadPause === "number" ? `at or over ${f.settings.loadPause}%, ` : "";
-    out.push(`Load pause: gate passes waited ${span(f.loadPause.heldMs)} in all for the machine's CPU pressure (${at}some avg60)${f.loadPause.gaveUp ? " - gave up after 30 min, so later gate passes ran under load" : ""}`);
+    out.push(`Load pause: gate passes waited ${span(f.loadPause.heldMs)} in all for the machine's CPU or IO pressure (${at}some avg60)${f.loadPause.gaveUp ? " - gave up after 30 min, so later gate passes ran under load" : ""}`);
   }
   if (!preflightFailed) out.push(...estimateLines(f, end));
   out.push(...flakyLines(f));

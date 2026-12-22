@@ -16,7 +16,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { HookTest, Project } from "./config.ts";
 import { assertGitUnchanged, checkBeforeClose, type Exclusive, gitFingerprint, GuardStop, openOrAbandon, protectedAmong } from "./guard.ts";
 import { type Hook, hooksPathLines, hooksPathOutside, hostHooks } from "./lean.ts";
-import { type MachineCpu, type PassReadings, cpuFields, cpuHigh, cpuOf, peakOf, pressureFields, pressureOf, recordPeak, samplePeak, sampling } from "./peaks.ts";
+import { type MachineCpu, type PassReadings, cpuFields, cpuHigh, cpuOf, ioHigh, peakOf, pressureFields, pressureOf, recordPeak, samplePeak, sampling } from "./peaks.ts";
 import { type SlotClaim, withExtraSlot, withSlot } from "./pool.ts";
 import { EXEC_TAIL_CHARS, forgetFork, memoryText, oomAtOwnLimit, oomKills, oomNote, sandboxConfig, sandcastleVersion, setupFailure, sh, withContainerCpus } from "./sandbox.ts";
 import { execGate, GATE_TIMEOUT_SECONDS, KIT_CREDENTIALS, unlockWorktree, withheldFromGates } from "./worktree-lock.ts";
@@ -41,13 +41,13 @@ export type Failure = { name: string; command: string; exitCode: number; output:
 export const exitWords = (f: Pick<Failure, "exitCode" | "oom">) => `exit ${f.exitCode}${f.oom ? `, ${f.oom}` : ""}`;
 // `waitMs`: how long the run waited for a machine-wide gates slot before its first gate started; a base run
 // (`gateBase`) adds its wait for a machine-wide sandbox slot.
-// `loadHeldMs`: how long the run held this pass for the machine's CPU pressure (`LOAD_PAUSE`, src/load-pause.ts) before it asked for
+// `loadHeldMs`: how long the run held this pass for the machine's CPU or IO pressure (`LOAD_PAUSE`, src/load-pause.ts) before it asked for
 // a gates slot; never part of `waitMs`, which is the slot wait alone. Absent at 0.
 // `peakMib`: the sandbox's peak memory so far, read after the pass (src/peaks.ts); absent where the kernel gives none.
 // `pressureSome`, `pressureFull`: the highest memory pressure (`avg10`, percent) read in the sandbox while this pass ran; absent at 0 or where the kernel gives none.
 // `cpuSome`, `cpuSomeMean`: the sandbox cgroup's CPU pressure (`some` `avg10`), highest and mean of this pass, recorded and never judged;
 // `cpuMachine`, `cpuMachineMean`: the machine-wide one the host read (`readMachineCpu`), highest and mean - the mean is the judged figure
-// (`cpuHigh`); `cpuEstimate` when those are the macOS load-average estimate. Each is absent at 0 or where no reading was taken.
+// (`cpuHigh`); `cpuEstimate` when those are the macOS load-average estimate. `ioMachineMean`: the machine's IO pressure, its mean (`ioHigh`). Each is absent at 0 or where no reading was taken.
 // `head`: the commit the run gated, read in its sandbox: a base run's (`gateBase`), as the base's name can move between asking and
 // gating; a ticket run's (`runGates`), the head `rememberFailed` keeps each failed test by.
 // `rewrote`: the tracked files the gates changed in the worktree, which were put back.
@@ -65,6 +65,7 @@ export type GateRun = {
   cpuMachine?: number;
   cpuMachineMean?: number;
   cpuEstimate?: true;
+  ioMachineMean?: number;
   head?: string;
   rewrote?: string[];
   /**
@@ -91,7 +92,7 @@ export const clip = (text: string, head = 8_000, tail = 24_000) =>
 export type GateProgress = {
   /** No gates slot was free; the run waits for one. */
   wait?: () => void;
-  /** The run holds this pass for the machine's CPU pressure (`LOAD_PAUSE`) before it asks for a gates slot; called once, when the hold begins. */
+  /** The run holds this pass for the machine's CPU or IO pressure (`LOAD_PAUSE`) before it asks for a gates slot; called once, when the hold begins. */
   loadWait?: () => void;
   /**
    * The gates slot was granted: called once per grant, inside the slot, before the load-hold line is written and before the
@@ -121,6 +122,8 @@ export type GateProgress = {
   cpus?: { gate: number; ticket: number };
   /** The machine-wide CPU pressure reader a pass samples with (`sampling`'s `readMachine`); `readMachineCpu` by default, a test injects its own. */
   machineCpu?: () => MachineCpu | undefined | Promise<MachineCpu | undefined>;
+  /** The same for the machine-wide IO pressure (`sampling`'s `readIo`); `readMachineIo` by default. */
+  machineIo?: () => MachineCpu | undefined;
   /** How often a pass is sampled (`sampling`'s `everyMs`); 10 s by default, a test shortens it rather than wait out two readings. */
   sampleEveryMs?: number;
 };
@@ -190,7 +193,7 @@ const restoreGateChanges = async (sandbox: Parameters<typeof execGate>[0], befor
   return [...tracked, ...added];
 };
 
-// The run's hold for the machine's CPU pressure (`createLoadPause(...).hold`), set by `burndown()` for a turn and cleared when it ends:
+// The run's hold for the machine's CPU or IO pressure (`createLoadPause(...).hold`), set by `burndown()` for a turn and cleared when it ends:
 // module state, as every gate pass of a run - a ticket's, a landing's, the base's and the verify's - goes through `runGates`.
 // `sandcastle gates` and `sandcastle land` set none and are never held.
 type LoadHold = (label: string, onHold?: () => void) => Promise<void>;
@@ -246,7 +249,7 @@ export const repairCheck = (project: Pick<Project, "gates">, failure: Failure, r
 // from the red one, in config order, since the gates before it already passed on this tree. The log and the
 // progress keep the configured numbering (`gate 2/3`), and a name that is no gate starts at the first.
 export const runGates = async (project: Project, sandbox: Parameters<typeof execGate>[0] & { sandboxId?: string }, label: string, all = false, progress: GateProgress = {}, priority = false, from?: string, rerunOnRed = false, thirdOnDisjoint = false, claim?: SlotClaim): Promise<GateRun> => {
-  // Held for the machine's CPU pressure before the pass asks for its gates slot, so the hold is no part of the slot wait.
+  // Held for the machine's CPU or IO pressure before the pass asks for its gates slot, so the hold is no part of the slot wait.
   let held = false;
   const heldSince = Date.now();
   await loadHold?.(label, () => {
@@ -334,7 +337,7 @@ export const runGates = async (project: Project, sandbox: Parameters<typeof exec
         // its own timeout too.
         if (!all || r.exitCode === 124) break;
       }
-    }, pressure, progress.machineCpu, progress.sampleEveryMs);
+    }, pressure, progress.machineCpu, progress.sampleEveryMs, progress.machineIo);
     const peakMib = await samplePeak(sandbox);
     const rewrote = await restoreGateChanges(sandbox, before);
     return { gates, failure: failures[0], failures, ...(head ? { head } : {}), ...(peakMib !== undefined ? { peakMib } : {}), ...pressureFields(pressure), ...cpuFields(pressure), ...(rewrote.length ? { rewrote } : {}) };
@@ -869,10 +872,10 @@ export const likelyLoad = (failures: GateRun["failures"], gates: Gate[], recorde
 /**
  * Whether a ticket gate's red is the machine's load: at least one failure, every failure a test timeout (`onlyTimeouts`),
  * none of them a gate's own time bound (exit 124: a hang, which never gets a re-gate as it never gets a repair), and the
- * pass read high machine-wide CPU pressure (`cpuHigh`). Judged on the run itself: in a `rerunOf` chain, the last run's.
+ * pass read high machine-wide CPU or IO pressure (`cpuHigh`, `ioHigh`). Judged on the run itself: in a `rerunOf` chain, the last run's.
  */
 export const loadMade = (run: GateRun): boolean =>
-  run.failures.length > 0 && run.failures.every((f) => f.exitCode !== 124 && onlyTimeouts(f.output)) && cpuHigh(run);
+  run.failures.length > 0 && run.failures.every((f) => f.exitCode !== 124 && onlyTimeouts(f.output)) && (cpuHigh(run) || ioHigh(run));
 
 /**
  * The failing tests of a landing's red failure, at most `limit`: the targeted re-run's own when the failure carries one
@@ -923,7 +926,7 @@ export const timingLines = <L extends { ms: number; waitMs?: number; loadHeldMs?
   if (runs.some((run) => typeof run.ms !== "number")) return [line];
   const { waitMs, loadHeldMs, ...rest } = line;
   // The later runs' figures, which an earlier run's line must not carry: absent there unless that run has its own.
-  const { gates: _gates, peakMib: _peak, pressureSome: _some, pressureFull: _full, cpuSome: _cs, cpuSomeMean: _csm, cpuMachine: _cm, cpuMachineMean: _cmm, cpuEstimate: _ce, red: _red, ...common } = rest as Record<string, unknown>;
+  const { gates: _gates, peakMib: _peak, pressureSome: _some, pressureFull: _full, cpuSome: _cs, cpuSomeMean: _csm, cpuMachine: _cm, cpuMachineMean: _cmm, cpuEstimate: _ce, ioMachineMean: _im, red: _red, ...common } = rest as Record<string, unknown>;
   let left = line.ms;
   // Undefined values are left out of the line by `JSON.stringify`.
   const lines: Record<string, unknown>[] = runs.map((run, i) => {
@@ -942,7 +945,7 @@ export const timingLines = <L extends { ms: number; waitMs?: number; loadHeldMs?
  * The `ms`, `waitMs` and `loadHeldMs` of a step's timings line, given its elapsed time. A gate run's slot wait is
  * `waitMs`, not part of `ms`: a ticket that queued behind others for a slot once recorded the queue
  * as gate time, which `typicalTimes`, the status view's "twice the usual" age and the estimate read. Its hold for the
- * machine's CPU pressure (`LOAD_PAUSE`) is `loadHeldMs`, out of `ms` the same way and never part of `waitMs`.
+ * machine's CPU or IO pressure (`LOAD_PAUSE`) is `loadHeldMs`, out of `ms` the same way and never part of `waitMs`.
  */
 export const stepTimes = (elapsed: number, result: unknown): { ms: number; waitMs?: number; loadHeldMs?: number } => {
   const r = result as { waitMs?: unknown; loadHeldMs?: unknown } | undefined;

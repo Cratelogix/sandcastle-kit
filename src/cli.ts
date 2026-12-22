@@ -189,7 +189,7 @@ import { resolveSettings, settingsGroup } from "./run-settings.ts";
 import { DOCKER_INFO_ENV, readDockerInfo, runtimeProblemNow } from "./runtime.ts";
 import { changesDiffLines, changesLines, kitVersion, markUpdated, recordedRelease, upgradeLines, updatedLine, versionFacts } from "./upgrading.ts";
 import { createLoadPause } from "./load-pause.ts";
-import { readMachineCpu } from "./peaks.ts";
+import { readMachineLoad } from "./peaks.ts";
 import { checkUsageSettings, recordedUsage, resumeClock, usageCommand, usagePauseWords } from "./usage.ts";
 import { resolveVersions, toolsFloorLine, versionsLine } from "./versions.ts";
 import { lockWorktree } from "./worktree-lock.ts";
@@ -392,7 +392,7 @@ try {
       const loadPause =
         settings.loadPause === undefined
           ? undefined
-          : createLoadPause({ threshold: settings.loadPause, read: () => readMachineCpu(), now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), say: (line) => console.log(line) });
+          : createLoadPause({ threshold: settings.loadPause, read: () => readMachineLoad(), now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), say: (line) => console.log(line) });
       sandboxPanes(project);
       checkUsageSettings();
       // A token that cannot see the repo would crash every ticket on its first `gh issue view`: refused before the billing question, an image or a sandbox.

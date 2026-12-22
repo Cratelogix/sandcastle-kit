@@ -141,7 +141,7 @@ export type ProjectConfig = {
    */
   usagePause?: number;
   /**
-   * Machine-wide CPU pressure, in percent (1 to 100, PSI `some` `avg60`), at or over which a run holds each gate pass
+   * Machine-wide CPU or IO pressure, in percent (1 to 100, PSI `some` `avg60`), at or over which a run holds each gate pass
    * before it takes its gates slot, releasing once the pressure has stayed under it for 2 minutes and holding at most
    * 30 minutes in all per run. Unset: 60. `false` turns the hold off. `LOAD_PAUSE` overrides it for one run (`0` is off).
    */
@@ -379,7 +379,7 @@ const checkSettingTypes = (config: ProjectConfig, refuse: (what: string) => neve
     refuse(`\`usagePause\` must be a number from 1 to 100 (the percent of a plan window at which a run pauses), not ${JSON.stringify(config.usagePause)}.`);
   }
   if (config.loadPause !== undefined && config.loadPause !== false && !(typeof config.loadPause === "number" && config.loadPause >= 1 && config.loadPause <= 100)) {
-    refuse(`\`loadPause\` must be false (off) or a number from 1 to 100 (the percent of machine-wide CPU pressure at which a run holds its gate passes), not ${JSON.stringify(config.loadPause)}.`);
+    refuse(`\`loadPause\` must be false (off) or a number from 1 to 100 (the percent of machine-wide CPU or IO pressure at which a run holds its gate passes), not ${JSON.stringify(config.loadPause)}.`);
   }
   if (config.herdr?.panes !== undefined && config.herdr.panes !== "none" && config.herdr.panes !== "all") {
     refuse(`\`herdr.panes\` must be "none" or "all", not ${JSON.stringify(config.herdr.panes)}.`);

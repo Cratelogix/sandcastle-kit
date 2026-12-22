@@ -276,7 +276,7 @@ export type RunSettings = {
   usageReading?: "unavailable";
   /** The plan usage in percent at which the run pauses itself (`USAGE_PAUSE`); only when it is on. */
   usagePause?: number;
-  /** The machine-wide CPU pressure in percent at which the run holds each gate pass (`LOAD_PAUSE`); only when it is on. */
+  /** The machine-wide CPU or IO pressure in percent at which the run holds each gate pass (`LOAD_PAUSE`); only when it is on. */
   loadPause?: number;
   /** The session that started the run keeps its prompt cache warm while the run is live; absent in records from older kits, read as true. */
   keepWarm?: boolean;
@@ -346,7 +346,7 @@ export type RunRecord = {
    * count. An older kit's record has none, and the estimate counts that run as unknown.
    */
   load?: { concurrency: number; tickets: number };
-  /** Gate passes held for the machine's CPU pressure (`LOAD_PAUSE`): the run's running total across all its turns, and that it gave up holding; absent where the run is off or has held nothing yet. */
+  /** Gate passes held for the machine's CPU or IO pressure (`LOAD_PAUSE`): the run's running total across all its turns, and that it gave up holding; absent where the run is off or has held nothing yet. */
   loadPause?: { heldMs: number; gaveUp?: true };
   /**
    * The estimate printed at the turn's start, kept so the history line can be set beside what the run took. Absent when

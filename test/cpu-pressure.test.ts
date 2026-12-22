@@ -17,8 +17,8 @@ import { cleanup } from "./pool-sim.ts";
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.HOME = process.env.XDG_CONFIG_HOME;
-const { CPU_PRESSURE_HIGH, cpuFields, cpuHigh, cpuOf, parsePressure, readCpuPressure, readMachineCpu, readPeaks, recordPeak } = await import("../src/peaks.ts");
-const { runGates, timingLines, stepTimes } = await import("../src/gates.ts");
+const { CPU_PRESSURE_HIGH, cpuFields, cpuHigh, cpuOf, parsePressure, readCpuPressure, readMachineCpu, readMachineIo, readMachineLoad, readPeaks, recordPeak } = await import("../src/peaks.ts");
+const { loadMade, runGates, timingLines, stepTimes } = await import("../src/gates.ts");
 const { cpuFromTimings, render } = await import("../src/report.ts");
 type Facts = import("../src/report.ts").Facts;
 type MachineCpu = import("../src/peaks.ts").MachineCpu;
@@ -103,9 +103,31 @@ test("readMachineCpu estimates macOS's pressure from the load average, marked as
   assert.equal(readMachineCpu({ platform: "win32", readFile: () => psi(50) }), undefined);
 });
 
+test("readMachineLoad gives the higher of CPU and IO, marked when it is IO, and a missing or malformed file leaves the other", () => {
+  const files = (cpu: string | undefined, io: string | undefined, platform = "linux") => ({
+    platform,
+    readFile: (path: string) => {
+      const text = path === "/proc/pressure/io" ? io : path === "/proc/pressure/cpu" ? cpu : undefined;
+      if (text === undefined) throw new Error("ENOENT");
+      return text;
+    },
+    loadavg: () => [0, 0, 0],
+    cpus: () => 4,
+  });
+  assert.deepEqual(readMachineLoad(files(psi(5, 4), psi(80, 68.04))), { avg10: 80, avg60: 68, io: true });
+  assert.deepEqual(readMachineLoad(files(psi(80, 70), psi(5, 68))), { avg10: 80, avg60: 70 });
+  for (const bad of [undefined, "garbage"]) {
+    assert.deepEqual(readMachineLoad(files(psi(80, 70), bad)), { avg10: 80, avg60: 70 });
+    assert.deepEqual(readMachineLoad(files(bad, psi(80, 70))), { avg10: 80, avg60: 70, io: true });
+    assert.equal(readMachineLoad(files(bad, bad)), undefined);
+  }
+  assert.deepEqual(readMachineLoad(files(undefined, psi(80, 70), "darwin")), { avg10: 0, avg60: 0, estimate: true }, "no IO figure on macOS");
+});
+
 test("with no injected host the machine reading is switched off in a test process, and an injected host is still read", () => {
   assert.equal(process.env.SANDCASTLE_TEST_MACHINE_CPU, "none");
   assert.equal(readMachineCpu(), undefined);
+  assert.equal(readMachineIo(), undefined);
   assert.deepEqual(readMachineCpu({ platform: "linux", readFile: () => psi(9) }), { avg10: 9, avg60: 8 });
 });
 
@@ -198,6 +220,23 @@ test("cpuHigh judges the recorded, rounded mean against the constant", async () 
   const run = await runGates(gateProject(), slowGate(box), "gates", false, { machineCpu: () => ({ avg10: reads[i++]!, avg60: 0 }), sampleEveryMs: EVERY_MS });
   assert.equal(run.cpuMachineMean, 60);
   assert.equal(cpuHigh(run), true);
+});
+
+test("a pass carries the mean of the machine's IO pressure, and a timeouts-only red under it is the load's", async () => {
+  const box = { exec: async (cmd: string) => ({ exitCode: cmd.includes("run-tests") ? 1 : 0, stdout: cmd.includes("run-tests") ? "FAILED tests/a.test.ts::a\nError: Test timed out in 5000ms" : "", stderr: "" }) };
+  const at = (io: number) => runGates(gateProject(), box, "gates", false, { machineCpu: () => ({ avg10: 4, avg60: 4 }), machineIo: () => ({ avg10: io, avg60: io }) });
+  const busy = await at(68);
+  assert.equal(busy.ioMachineMean, 68);
+  assert.equal(busy.cpuMachineMean, 4);
+  assert.equal(loadMade(busy), true);
+  assert.equal(loadMade(await at(59.9)), false);
+  // On its timings line too, where the closing summary reads it.
+  const [line] = timingLines(stepLine(busy), busy);
+  assert.equal(line!.ioMachineMean, 68);
+  const text = JSON.stringify({ ...line, run: "r1", issue: "7", phase: "gates" });
+  assert.deepEqual(cpuFromTimings(text, "r1", "ioMachineMean"), { mean: 68, where: "ticket 7's gates" });
+  assert.match(render(facts({ io: { mean: 68, where: "ticket 7's gates" } })), /^IO pressure: high - .*averaged 68% over ticket 7's gates/m);
+  assert.doesNotMatch(render(facts({ io: { mean: 59.9, where: "ticket 7's gates" } })), /IO pressure: high/);
 });
 
 const facts = (over: Partial<Facts> = {}): Facts => ({

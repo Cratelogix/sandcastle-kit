@@ -44,7 +44,7 @@ This continues SKILL.md: run its "Before every action" first.
      Claude plan window reaches that percent and resume by itself after the window's reset (a pause a person can
      end with `sandcastle resume`; only a Claude window pauses the run - a Codex window at the percent skips the cross-review instead); it reads the agents' own readings, and the cached usage endpoint only for a window they lack (usually the 5-hour one).
    - **Load pause.** On by default: a run holds each gate pass, before it takes its gates slot, while the
-     machine's CPU pressure (`some` `avg60`; on macOS an estimate from the load average) is at or over 60%,
+     machine's CPU or IO pressure (`some` `avg60`; on macOS CPU only, an estimate from the load average) is at or over 60%,
      releases after 2 minutes under it, and holds at most 30 minutes in all per run. Agent passes go on, so a
      busy machine can make a run wait before its gates. `LOAD_PAUSE=0` turns it off for one run,
      `loadPause: false` in `.sandcastle/config.ts` for the project; `LOAD_PAUSE=<percent>` sets the threshold.
@@ -266,8 +266,9 @@ This continues SKILL.md: run its "Before every action" first.
       estimate from the load average, which the line says) says other work on the machine slowed the gates:
       relay it with the pass it names and its fix (`sandcastle gates` when the machine is quiet, or a lower
       `maxSandboxes`). A red gate in such a run may be the load, not the change.
+      An `IO pressure: high` line says the same of the machine's disk: relay it the same way.
       A `Load pause: gate passes waited ...` line says the run held its gate passes for the machine's CPU
-      pressure (`LOAD_PAUSE`, 60% by default): relay the time. If it ends `gave up after 30 min`, later gate
+      or IO pressure (`LOAD_PAUSE`, 60% by default): relay the time. If it ends `gave up after 30 min`, later gate
       passes ran under load, and a red gate in that run may be the load, not the change.
       A `Large context:` line names a ticket with an agent pass whose largest turn held over 150,000
       tokens of context: relay it with the pass and the peak it names.

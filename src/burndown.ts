@@ -41,7 +41,7 @@ import { openSandboxView, type SandboxView, sandboxPanes } from "./herdr.ts";
 import { terminalHost } from "./terminal-host.ts";
 import { coreStatusLine } from "./herdr-core.ts";
 import { registerRun } from "./live-runs.ts";
-import { agentBaseline, onNoPsi, cpuFields, cpuOf, peakOf, pressureFields, pressureOf, readMachineCpu, recordPeak, sampling } from "./peaks.ts";
+import { agentBaseline, onNoPsi, cpuFields, cpuHigh, cpuOf, peakOf, pressureFields, pressureOf, readMachineCpu, readMachineIo, recordPeak, sampling } from "./peaks.ts";
 import { isTicketState, type PlanUsage, type RunRecord, type TicketRecord, type TicketState } from "../mod/hooks/run-record.ts";
 import { createSharedMeter, estimateBeside, estimateSlots, joinPool, leaseSlot, limit, limitWithSource, myShare, otherRuns, recordOfRun, setDemand, setLandingNear, sharedBelowAsk, type SlotClaim, type SlotLease, splitAtStart, startLines, uncountRoom, uncountSlot, usage, type WaitReason } from "./pool.ts";
 import {
@@ -3035,7 +3035,7 @@ export const createPipeline = (ctx: PipelineContext) => {
         // The note says the gate ran three times: only true when the third run went red on that same gate.
         else if (gated.failure.name === second.name) threeRuns = { red: gated.failure, note: threeRunsNote(gated.failure.name, [...earlier, gated.failure]) };
       }
-      // A red that only the machine's load made (every failure a test timeout, high machine-wide CPU pressure over the
+      // A red that only the machine's load made (every failure a test timeout, high machine-wide CPU or IO pressure over the
       // pass) has nothing for a repair pass to fix: the gate runs once more instead. Once per attempt, never inside the
       // repair loop, where a red is the repair's. With no high reading (or no reading) the flow above stands.
       let loadRed = false;
@@ -3044,7 +3044,7 @@ export const createPipeline = (ctx: PipelineContext) => {
       if (gated.failure && !forced && attempts > 0 && loadMade(gated)) {
         const loaded = gated;
         for (const f of loaded.failures) for (const t of wholeTests(f)) loadTests.add(t);
-        console.log(`${ref(issue.id)}: ${gated.failure.name} red on test timeouts under machine load (CPU pressure ${gated.cpuMachineMean}%${gated.cpuEstimate ? ", an estimate from the load average" : ""}) - no repair pass, gating once more`);
+        console.log(`${ref(issue.id)}: ${gated.failure.name} red on test timeouts under machine load (${cpuHigh(gated) ? `CPU pressure ${gated.cpuMachineMean}%${gated.cpuEstimate ? ", an estimate from the load average" : ""}` : `IO pressure ${gated.ioMachineMean}%`}) - no repair pass, gating once more`);
         at?.gates?.();
         // From the red gate on, as the flake re-run above does: the gates before it passed on this tree and may be a
         // build or an e2e run that takes minutes. Without `regate`, or with the red gate not among the results, a full run.
@@ -3393,7 +3393,7 @@ export const burndown = async (project: Project, turn?: TurnOptions): Promise<bo
   }
 };
 
-/** What `sandcastle run` hands each turn. `loadPause` is the run's one hold for the machine's CPU pressure, absent when `LOAD_PAUSE` is off. */
+/** What `sandcastle run` hands each turn. `loadPause` is the run's one hold for the machine's CPU or IO pressure, absent when `LOAD_PAUSE` is off. */
 // `psi`: the run's own, across its turns: whether the no-PSI line was said.
 // `runStart`: when the person started the run (ms), the same for every turn: a later turn's own start would let an outsider's edit made during an earlier turn through.
 // `startLines`: the run's own too, the start lines its turns said, by name (`sayStart`): a later turn says one again only when it changed.
@@ -3840,7 +3840,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       times = stepTimes(Date.now() - since, result);
       // Only the wait inside the step is in `took`; the slot wait before it never was (see `withQueued`).
       if (issue && times.waitMs) waited.set(issue, (waited.get(issue) ?? 0) + times.waitMs);
-      // The hold for the machine's CPU pressure is out of the usual time as a slot wait is.
+      // The hold for the machine's CPU or IO pressure is out of the usual time as a slot wait is.
       if (issue && times.loadHeldMs) waited.set(issue, (waited.get(issue) ?? 0) + times.loadHeldMs);
       times = withQueued(times, queuedMs);
       tokens = runTokens(result);
@@ -3944,12 +3944,12 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
           endpoint: () => usageEndpointWindows(env),
           say: (line) => console.log(line),
         });
-  // `LOAD_PAUSE`: every gate pass of this turn - the base gates, a ticket's, a landing's and the verify - is held while the machine's CPU pressure is high (src/load-pause.ts).
+  // `LOAD_PAUSE`: every gate pass of this turn - the base gates, a ticket's, a landing's and the verify - is held while the machine's CPU or IO pressure is high (src/load-pause.ts).
   if (turn?.loadPause && settings.loadPause !== undefined) {
     const pause = turn.loadPause;
     pause.listen((change) => run.update({ loadPause: loadRecord(change) }));
     setLoadHold(pause.hold);
-    skipped += sayStart(memo, "load pause", loadPauseLine(settings.loadPause, readMachineCpu())) ? 0 : 1;
+    skipped += sayStart(memo, "load pause", loadPauseLine(settings.loadPause, readMachineCpu(), readMachineIo())) ? 0 : 1;
   }
   if (settings.usagePause !== undefined) skipped += sayStart(memo, "usage pause", usagePauseLine(settings.usagePause, planUsage.map((u) => u.provider))) ? 0 : 1;
   if (planUsage.length) run.update({ usage: [...planUsage] });
@@ -4076,7 +4076,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       // A ticket's green run, still inside its gates slot (`GateProgress.green`): the run's landing claim is taken before the slot frees,
       // so it goes to the landing and not to the next ticket's gate. `landingPorts` is made below, before any gate runs.
       green: () => landingPorts.claim?.greenGate(id),
-      // Held for the machine's CPU pressure before the pass asks for a slot (`LOAD_PAUSE`): the same words in the heartbeat and the
+      // Held for the machine's CPU or IO pressure before the pass asks for a slot (`LOAD_PAUSE`): the same words in the heartbeat and the
       // ticket's note, and a ticket's own sandbox slot and worker are freed as a wait for a gates slot frees them. The base's and
       // the verify's have no ticket; the hold's own line names them.
       loadWait: () => {
