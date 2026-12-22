@@ -533,7 +533,7 @@ export const addChangelog = (have: string[], read: ChangelogScan, narrow = false
   return read.why.length;
 };
 
-/** A problem outside its ticket that an agent named in a `followups` item: the kit files it for triage once the run has landed. */
+/** A problem outside its ticket that an agent named in a `followups` item: the kit files it for triage as it is reported. */
 export type FollowUp = {
   title: string;
   evidence: string;
@@ -981,7 +981,7 @@ const testIssuesThisRun: TestIssues = new Map();
 export const fileFollowUps = async (
   tracker: Pick<Tracker, "create" | "ref" | "comment"> & Partial<Pick<Tracker, "open" | "openAsync">>,
   followUps: readonly FollowUp[],
-  o: { dryRun: boolean; write: (fn: () => string) => Promise<string>; seen?: Set<string>; places?: Places; byTest?: TestIssues; exists: PathExists; named?: NamedOnBase; triage?: string },
+  o: { dryRun: boolean; write: (fn: () => string) => Promise<string>; seen?: Set<string>; places?: Places; byTest?: TestIssues; exists: PathExists; named?: NamedOnBase; triage?: string; filed?: (filed: FiledFollowUp) => void },
 ): Promise<FiledFollowUp[]> => {
   const seen = o.seen ?? new Set<string>();
   const places = o.places ?? new Map();
@@ -1056,7 +1056,10 @@ export const fileFollowUps = async (
       tie(f, id);
     } catch (error) {
       out.push({ ...at, failed: errorLine(error) });
+      continue;
     }
+    // Told at once, not with the batch: a run killed before the next item must know this one has its issue.
+    o.filed?.(out.at(-1)!);
   }
   return out;
 };
@@ -1072,7 +1075,7 @@ export const fileFollowUps = async (
  * failed to file stays held, and a dry run lists and comments none.
  *
  * `file` files the entries still unfiled (`fileFollowUps`) and writes what each became to the record, and
- * returns those it settled now: calling it again files nothing twice, and a title whose filing failed is
+ * returns those it settled now: calls wait for one another, calling it again files nothing twice, and a title whose filing failed is
  * not tried again by it. `unsafe` is the reason when writing to the tracker is not safe - the shared
  * `.git` changed - and then nothing is written: each stays in the record as failed with that reason, which
  * the summary lists under Needs you as one to file by hand. A dry run writes nothing either way, so
@@ -1104,6 +1107,8 @@ export const createFollowUpBook = (
     named?: NamedOnBase;
     /** What earlier runs filed (`filedBefore`): the same finding named again is a comment on that issue, as a repeat within a run is. */
     earlier?: readonly FiledFollowUp[];
+    /** Told after each line: a run files it then, so that stopping or killing it leaves none waiting for the close-out. */
+    onPush?: () => void;
   },
 ): FollowUpBook => {
   const seen = o.seen ?? new Set<string>();
@@ -1118,6 +1123,45 @@ export const createFollowUpBook = (
   // By title, in the order the lines arrived: what the run record's `followUps` holds.
   const listed = new Map<string, FiledFollowUp>();
   const keep = () => run.update({ followUps: [...listed.values()] });
+  // `file`, one call at a time: two at once would each find the same entry unfiled, and file it twice.
+  let tail: Promise<unknown> = Promise.resolve();
+  const fileNow = async (unsafe?: string): Promise<FiledFollowUp[]> => {
+    const unfiled = heard.filter((f) => {
+      const at = listed.get(titleKey(f.title));
+      return at && !at.id && !at.failed;
+    });
+    const refuse = unsafe !== undefined && !o.dryRun;
+    const settled = await fileFollowUps(o.tracker, unfiled, {
+      dryRun: o.dryRun,
+      // Not the tracker's own refusal, but recorded as one: it is the same entry, and the same line to file by hand.
+      write: refuse ? async () => { throw new Error(unsafe); } : o.write,
+      seen,
+      places,
+      byTest,
+      exists: o.exists,
+      named: o.named,
+      triage: o.triage,
+      filed: (s) => {
+        listed.set(titleKey(s.title), s);
+        keep();
+      },
+    });
+    // One met as a repeat of an issue already there (an open ticket awaiting triage) is a comment, not returned: left
+    // listed with no id, the summary would tell a person to file by hand the very duplicate the comment avoided.
+    const commented = unfiled.map((f) => titleKey(f.title)).filter((key) => seen.has(key) && !settled.some((s) => titleKey(s.title) === key));
+    for (const key of commented) listed.delete(key);
+    if (settled.length) for (const s of settled) listed.set(titleKey(s.title), s);
+    if (settled.length || commented.length) keep();
+    if (!o.dryRun && !refuse) {
+      repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
+      const ready = repeats.filter((f) => placeOf(places, placeSeat(f, o.exists, o.named)));
+      // A comment that fails is not recorded: it stays held, and the next `file` tries it again.
+      if (ready.length) await fileFollowUps(o.tracker, ready, { dryRun: false, write: o.write, seen, places, byTest, exists: o.exists, named: o.named });
+      repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
+    }
+    if (!settled.length) return [];
+    return [...new Set(settled.map((s) => titleKey(s.title)))].map((key) => listed.get(key)!);
+  };
   return {
     push(f) {
       const key = titleKey(f.title);
@@ -1126,6 +1170,7 @@ export const createFollowUpBook = (
         const place = placeSeat(f, o.exists, o.named);
         if (placeOf(listedPlaces, place) || placeOf(places, place)) {
           repeats.push(f);
+          o.onPush?.();
           return;
         }
         addPlace(listedPlaces, place, "");
@@ -1134,39 +1179,12 @@ export const createFollowUpBook = (
       if (listed.has(key)) return;
       listed.set(key, recordedOf(f));
       keep();
+      o.onPush?.();
     },
-    async file(unsafe) {
-      const unfiled = heard.filter((f) => {
-        const at = listed.get(titleKey(f.title));
-        return at && !at.id && !at.failed;
-      });
-      const refuse = unsafe !== undefined && !o.dryRun;
-      const settled = await fileFollowUps(o.tracker, unfiled, {
-        dryRun: o.dryRun,
-        // Not the tracker's own refusal, but recorded as one: it is the same entry, and the same line to file by hand.
-        write: refuse ? async () => { throw new Error(unsafe); } : o.write,
-        seen,
-        places,
-        byTest,
-        exists: o.exists,
-        named: o.named,
-        triage: o.triage,
-      });
-      // One met as a repeat of an issue already there (an open ticket awaiting triage) is a comment, not returned: left
-      // listed with no id, the summary would tell a person to file by hand the very duplicate the comment avoided.
-      const commented = unfiled.map((f) => titleKey(f.title)).filter((key) => seen.has(key) && !settled.some((s) => titleKey(s.title) === key));
-      for (const key of commented) listed.delete(key);
-      if (settled.length) for (const s of settled) listed.set(titleKey(s.title), s);
-      if (settled.length || commented.length) keep();
-      if (!o.dryRun && !refuse) {
-        repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
-        const ready = repeats.filter((f) => placeOf(places, placeSeat(f, o.exists, o.named)));
-        // A comment that fails is not recorded: it stays held, and the next `file` tries it again.
-        if (ready.length) await fileFollowUps(o.tracker, ready, { dryRun: false, write: o.write, seen, places, byTest, exists: o.exists, named: o.named });
-        repeats = repeats.filter((f) => !seen.has(titleKey(f.title)));
-      }
-      if (!settled.length) return [];
-      return [...new Set(settled.map((s) => titleKey(s.title)))].map((key) => listed.get(key)!);
+    file(unsafe) {
+      const done = tail.then(() => fileNow(unsafe));
+      tail = done.catch(() => {});
+      return done;
     },
     namedFrom(from) {
       const out = new Map<string, NamedFollowUp>();
@@ -4157,8 +4175,8 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
   const reports = new Map<string, string>();
   // The hold notes, an agent's <blocked> or the kit's own hold: the ledger says the ticket is held, and gives it no second comment.
   const notes: Note[] = [];
-  // Out-of-scope problems the agents named in their reports' `followups`: in the run record as they arrive, filed after the notes below
-  // or, when the run stops before then, by the stop. A title filed by an earlier turn of this run is not listed again.
+  // Out-of-scope problems the agents named in their reports' `followups`: in the run record as they arrive, and filed then, since
+  // `sandcastle stop`, Ctrl-C and a kill reach no close-out. A dry run lists them once, at the end. A title filed by an earlier turn of this run is not listed again.
   // And what earlier runs filed from the tickets this turn runs, from the history: a repeat of one is a comment on its issue.
   const followUps = createFollowUpBook(run, {
     tracker,
@@ -4171,6 +4189,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
     exists: onBase(project.root, project.baseBranch),
     named: namedOnBase(project.root, project.baseBranch),
     earlier: filedBefore(project.root, new Set(candidates.map((c) => c.id)), (id) => tracker.isClosed(id)),
+    onPush: DRY_RUN ? undefined : () => void fileTheFollowUps().catch((e) => console.log(`Could not file the agents' follow-ups: ${errorLine(e)}`)),
   });
 
   // Each ticket's red landing gate, for its requeue (`ctx.reds`).
@@ -4701,7 +4720,7 @@ const burndownTurn = async (project: Project, turn?: TurnOptions): Promise<boole
       }
     }
   }
-  // Through the same writer, after the run's own tickets: a ticket file is a commit on the base branch.
+  // Whatever is still unfiled, through the same writer, and the wait for filings still under way.
   await fileTheFollowUps();
   // A note refused by the writer's `.git` check: the verify would start a container and run git on the host.
   if (stop.landsNothing) await stopLanding(stopError(stop.headline!), true);

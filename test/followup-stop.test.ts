@@ -267,3 +267,33 @@ test("burndown files the follow-ups before the summary on both of its stops, and
   assert.match(after, /await stopLanding\(stopError\(stop\.headline!\), true\)/, "a safety stop at a note");
   assert.match(after, /\n {2}await fileTheFollowUps\(\);/, "the end of a run that did not stop");
 });
+
+test("filed as each is reported: the issue is on record before the next create, and the close-out files nothing twice", async () => {
+  const root = repo();
+  const record = recordRun({ root, name: "fixture" } as unknown as Project);
+  const recorded = (): (string | undefined)[] => JSON.parse(readFileSync(join(root, ".sandcastle/logs/run.json"), "utf8")).followUps.map((f: { id?: string }) => f.id);
+  const made: string[] = [];
+  const onRecord: (string | undefined)[][] = [];
+  const tracker = {
+    ref: (id: string) => `#${id}`,
+    comment: () => {},
+    create: (title: string) => {
+      onRecord.push(recorded());
+      return String(made.push(title) + 100);
+    },
+  };
+  // A writer that answers late, so the calls overlap as they do while the host's git is busy.
+  const slow = async (fn: () => string) => {
+    await new Promise((r) => setTimeout(r, 5));
+    return fn();
+  };
+  const filings: Promise<unknown>[] = [];
+  const book: ReturnType<typeof createFollowUpBook> = createFollowUpBook(record, { tracker, dryRun: false, write: slow, exists: anyPath, onPush: () => void filings.push(book.file()) });
+  book.push({ title: "The first gap in src/a.ts:1", evidence: "", from: "7", phase: "implement" });
+  book.push({ title: "A second one in src/b.ts:2", evidence: "", from: "7", phase: "review" });
+  // The close-out, while both filings are still under way.
+  await Promise.all([...filings, book.file()]);
+  assert.equal(made.length, 2);
+  assert.deepEqual(recorded(), ["101", "102"]);
+  assert.deepEqual(onRecord[1], ["101", undefined], "the first issue was not on record when the second was made");
+});

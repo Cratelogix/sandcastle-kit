@@ -151,7 +151,7 @@ the same way: `part of` the ticket, left open with the criterion commented.
 An agent that finds a problem outside its ticket - implementer, reviewer or repair - fixes nothing
 for it and files nothing itself: it gives an item of its report's `followups` field,
 `title - one line of evidence`.
-Once the run has landed, the kit files each as a new ticket through the project's tracker, with the
+The kit files each, as soon as the pass that reports it ends, as a new ticket through the project's tracker, with the
 triage label (or ticket-file status) of the `needs-triage` role, and a body naming the source ticket
 and the phase; a title already filed in the run is filed once, and a follow-up that names the same
 `path:line` in its title as one already filed for the same source ticket is a comment on that issue,
@@ -168,7 +168,13 @@ not restate the implementer's items.
 Follow-ups from repair passes that name the same failing test (one of the red run's tests the
 pass was given, found in the follow-up's title or evidence) are one issue, whichever tickets they
 came from: the first is filed, the others are comments on it naming their ticket.
-A dry run lists them all.
+A dry run lists them all, at its end.
+Filing as they are reported means `sandcastle stop`, Ctrl-C or a killed run leave the earlier
+findings filed. What can still be missing: a finding of a pass that had not ended (it never
+reported), and one whose filing was waiting or under way at that moment. The latter is in the run
+record without an issue number, `sandcastle report` lists it to file by hand (check the tracker
+first: the issue may have been made just before the kill), and no later run files it. A filing that
+fails is not retried either.
 Every agent is also shown the run's other tickets (ref and title) and the follow-ups other tickets'
 agents have named so far this run, as "Other tickets in this run" and "Named by other tickets this
 run" (each left out when empty): a problem one of them covers is that ticket's work or filed

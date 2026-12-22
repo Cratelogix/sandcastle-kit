@@ -9,6 +9,10 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ## [Unreleased]
 
+### Fixed
+
+- **Stopping or killing a run no longer loses the findings its agents reported.** Each `followups` item is filed for triage as the pass that reports it ends, not after the run has landed; Ctrl-C and `sandcastle stop` never reached that step. The close-out files nothing twice. With ticket files, the new ticket is a commit on the base branch during the run. A finding still waiting to be filed at the moment of the kill is left in the run record to file by hand.
+
 ### Added
 
 - **`sandcastle requeue --keep-green`: put a green ticket back and re-run only its gates.** A plain `requeue` now prints what it is about to drop before dropping it, its `--help` says so, and a flag it does not know is refused.
