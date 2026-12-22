@@ -11,6 +11,7 @@ reads them; by hand, pull the kit and follow [Updating](docs/INSTALL.md#-updatin
 
 ### Added
 
+- **`sandcastle requeue --keep-green`: put a green ticket back and re-run only its gates.** A plain `requeue` now prints what it is about to drop before dropping it, its `--help` says so, and a flag it does not know is refused.
 - **`sandcastle status --brief`: a run in at most five lines, for a session that wakes to check on it.** Running or ended, landed, red with reason, in flight and waiting; long lists are cut with a count, and it never opens the live view.
 - **`queue --lint` and `requeue` report a ticket the run would hold at its start for a missing Test seams line.** `queue --lint` lists it under `problems:` and `requeue` warns, both with the run's own reason (`testSeamsHold`), when `requireTestSeams` is on. Fixes Cratelogix/agents#236.
 - **`afterPr`: a command started detached after each pull request `land: "pr"` opens.** Refs Cratelogix/music-catalog-manager#208.

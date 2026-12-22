@@ -867,20 +867,25 @@ const files = (project: Project, dir: string, done: string[]): Tracker => {
 // `sandcastle requeue`
 // ---------------------------------------------------------------------------
 
-const REQUEUE_USAGE = 'Usage: sandcastle requeue <ticket> [--note "text for the next run"]';
+const REQUEUE_USAGE = 'Usage: sandcastle requeue <ticket> [--note "text for the next run" | --keep-green]';
 
-/** The ticket id (one leading "#" dropped) and the note. The CLI reads the id from here too: the note may come first. */
-export const parseRequeueArgs = (args: string[]): { id: string; note?: string } => {
+/** The ticket id (one leading "#" dropped), the note and `--keep-green`. The CLI reads the id from here too: the note may come first. */
+export const parseRequeueArgs = (args: string[]): { id: string; note?: string; keepGreen?: true } => {
   let ticket: string | undefined;
   let note: string | undefined;
+  let keepGreen = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--note") {
       note = args[++i];
       if (!note) throw new OperatorError(REQUEUE_USAGE);
-    } else if (!args[i].startsWith("--") && ticket === undefined) ticket = args[i].replace(/^#/, "");
+    } else if (args[i] === "--keep-green") keepGreen = true;
+    // A mistyped flag read past would drop the green result it was meant to keep.
+    else if (args[i].startsWith("--")) throw new OperatorError(REQUEUE_USAGE);
+    else ticket ??= args[i].replace(/^#/, "");
   }
   if (!ticket) throw new OperatorError(REQUEUE_USAGE);
-  return { id: ticket, note };
+  if (keepGreen && note) throw new OperatorError("sandcastle requeue: --keep-green takes no --note: a new note gets the branch a full review, not only its gates.");
+  return { id: ticket, note, ...(keepGreen ? { keepGreen: true as const } : {}) };
 };
 
 /** Puts a ticket back in the queue, or only adds the note to one still queued. Returns what to tell the operator. */
@@ -890,11 +895,13 @@ export const requeueTicket = (tracker: Tracker, label: string, args: string[]): 
 export const LABEL_LAG_REMINDER = "GitHub's label search can lag a few seconds: give it a moment before `sandcastle run`, or a run started now may miss this ticket.";
 
 /** `requeueTicket`, and whether it changed the queue label: only that change can leave a search stale. */
-export const requeueTicketWithEffect = (tracker: Tracker, label: string, args: string[]): { message: string; relabelled: boolean } => {
+export const requeueTicketWithEffect = (tracker: Tracker, label: string, args: string[], beforeChange?: () => void): { message: string; relabelled: boolean } => {
   const { id, note } = parseRequeueArgs(args);
   const t = tracker.get(id);
   const ref = tracker.ref(id);
   if (!t.open) throw new OperatorError(`${ref} is closed. Reopen it first if it needs more work.`);
+  // Told after the refusals above and before anything is written: a throw here leaves the ticket as it was.
+  beforeChange?.();
   const text = note && `Note for the next run, from \`sandcastle requeue\`:\n\n${note}`;
   if (t.status?.toLowerCase() === label.toLowerCase() && !t.held) {
     if (!text) return { message: `${ref} is still in the queue; nothing to change. Add --note "..." to leave the next run a note.`, relabelled: false };

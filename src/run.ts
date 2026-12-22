@@ -1803,6 +1803,25 @@ export const landOnlyHead = (root: string, base: string, id: string): string | u
   }
 };
 
+/** Why `requeue --keep-green` has nothing to keep, or undefined when `landOnlyHead` would skip implement and review. */
+export const noGreenReason = (root: string, base: string, id: string): string | undefined => {
+  if (landOnlyHead(root, base, id) !== undefined) return undefined;
+  const record = readHeads(root)[id];
+  if (!record) return "no result is recorded for it in .sandcastle/logs/heads.json";
+  if (!record.green) return "no green review is recorded: it never ended with its review done and its gates green";
+  return `its recorded green head ${record.green.slice(0, 7)} no longer stands for agent/issue-${id}: the branch is gone, has commits of its own since, is all on ${base} already, or ${base} was rewritten under it`;
+};
+
+/** What a plain requeue is about to drop, in words; undefined with no record. */
+export const headDropLine = (root: string, base: string, id: string): string | undefined => {
+  const record = readHeads(root)[id];
+  if (!record) return undefined;
+  const head = record.green ?? record.reviewed;
+  const what = record.green ? "green review and gates" : record.reviewed ? "review" : "result";
+  const keep = landOnlyHead(root, base, id) !== undefined ? " `--keep-green` keeps them and re-runs only the gates." : "";
+  return `dropping its recorded ${what}${head ? ` (head ${head.slice(0, 7)})` : ""}, so the next run re-implements it.${keep}`;
+};
+
 /**
  * The recorded reviewed head of a branch that never recorded a green one (stopped while its
  * gates ran, say) when it sits on it, or past it by merge commits only, and has work not on base;

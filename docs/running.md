@@ -507,6 +507,8 @@ Then:
   it the way a run does, gates the merge in a sandbox and closes the ticket (or, with a criterion
   recorded unmet, leaves it open with that criterion commented) - never a hand-written `git merge`.
   Or leave it queued: its next run resumes the branch (see [Re-runs](#-re-runs)).
+- **A green ticket whose gates should run again** (a red at landing that was the machine's, say):
+  `sandcastle requeue <n> --keep-green` puts it back without dropping its green review.
 - **A ticket that needs a new attempt:** `sandcastle requeue <n> --note "..."` puts it back in the
   queue with your note as a comment, takes the hold label (`ready-for-human`) off, and makes the
   next run re-implement it rather than land the old branch.
@@ -636,7 +638,8 @@ A queued ticket with a branch from an earlier run builds on that branch:
   The record behind these is `.sandcastle/logs/heads.json`, which also keeps a criterion its agents
   left undone, so a branch that skips them still lands as partly done, and their
   [`changelog`](configuration.md#-configuration) lines and what its reviewers said a person should check by hand, so
-  its closing summary still lists them; `sandcastle requeue` clears a ticket's entry.
+  its closing summary still lists them; `sandcastle requeue` clears a ticket's entry, unless given
+  `--keep-green`, which leaves it so that only the gates run again.
 - When the short resolver prompt resolves a conflicted base merge, the kit checks the result against
   git's own automatic merge: a resolution may change only the files git could not merge itself (and
   [`generated`](setup.md#-a-gate-for-generated-files) paths).

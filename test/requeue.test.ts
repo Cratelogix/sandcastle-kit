@@ -16,6 +16,7 @@ process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "sandcastle-test-"));
 const { makeTracker, parseRequeueArgs, requeueTicket } = await import("../src/tracker.ts");
 const { forgetHead, readHeads } = await import("../src/run.ts");
+const { runKit } = await import("./cli-spawn.ts");
 const { fakeTracker } = await import("./fixtures.ts");
 
 const dir = mkdtempSync(join(tmpdir(), "sandcastle-gh-"));
@@ -129,4 +130,55 @@ test("forgetHead: drops one entry and leaves the rest; no file, no error and non
   assert.equal(forgetHead(root, "5"), true);
   assert.deepEqual(readHeads(root), { 6: entry("agent/issue-6") });
   assert.equal(forgetHead(root, "5"), false);
+});
+
+test("--keep-green keeps the recorded green result, and refuses without one; a plain requeue says what it drops first", () => {
+  const repo = mkdtempSync(join(tmpdir(), "sandcastle-keep-"));
+  const git = (...a: string[]) => {
+    const r = spawnSync("git", a, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Test");
+  git("config", "user.email", "test@example.com");
+  git("config", "commit.gpgsign", "false");
+  mkdirSync(join(repo, ".sandcastle/logs"), { recursive: true });
+  mkdirSync(join(repo, ".scratch/demo/issues"), { recursive: true });
+  writeFileSync(join(repo, ".sandcastle/config.ts"), 'export default { name: "keep", tracker: "files", gates: [{ name: "ok", command: "true" }] };\n');
+  writeFileSync(join(repo, ".gitignore"), ".sandcastle/logs/\n");
+  writeFileSync(join(repo, ".scratch/demo/issues/04-pick.md"), "# Pick\n\nStatus: needs-human\n\nChoose one.\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "ticket");
+  git("switch", "-q", "-c", "agent/issue-demo-04");
+  writeFileSync(join(repo, "work.txt"), "done\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "work");
+  const green = git("rev-parse", "HEAD");
+  git("switch", "-q", "main");
+  const heads = join(repo, ".sandcastle/logs/heads.json");
+  const record = (fields: object) => writeFileSync(heads, JSON.stringify({ "demo-04": { branch: "agent/issue-demo-04", run: "r", at: "t", ...fields } }));
+  const requeue = (...args: string[]) => runKit(["requeue", "demo-04", ...args], { cwd: repo, encoding: "utf8" });
+  const start = git("rev-parse", "HEAD");
+
+  record({ reviewed: green });
+  const refused = requeue("--keep-green");
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /--keep-green refused, no green review is recorded.*Nothing was changed/);
+  assert.equal(git("rev-parse", "HEAD"), start);
+  assert.ok(readHeads(repo)["demo-04"]);
+
+  record({ reviewed: green, green });
+  for (const bad of [["--keep-gren"], ["--keep-green", "--note", "x"]]) assert.equal(requeue(...bad).status, 1);
+  assert.ok(readHeads(repo)["demo-04"]);
+  const kept = requeue("--keep-green");
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.match(kept.stdout, /back in the queue[\s\S]*green result is kept/);
+  assert.equal(readHeads(repo)["demo-04"]?.green, green);
+
+  const plain = requeue();
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, new RegExp(`dropping its recorded green review and gates \\(head ${green.slice(0, 7)}\\).*--keep-green[\\s\\S]*nothing to change`));
+  assert.equal(readHeads(repo)["demo-04"], undefined);
+  assert.match(requeue("--keep-green").stderr, /no result is recorded/);
 });
